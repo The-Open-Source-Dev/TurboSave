@@ -66,18 +66,19 @@ export class LocalEngine extends EventEmitter {
     if(typeof saved?.downloadsDir==='string' && path.isAbsolute(saved.downloadsDir))this.downloadsDir=saved.downloadsDir;
     this.onboardingComplete=typeof saved?.onboardingComplete==='boolean'?saved.onboardingComplete:Boolean([1,2].includes(saved?.version)&&typeof saved.downloadsDir==='string'&&path.isAbsolute(saved.downloadsDir));
     this.playlists.restore(saved?.playlists);
+    this.changed();
     await this.library.load();
     for(const job of this.jobs)if(job.stageName&&!['paused','interrupted'].includes(job.status))try{await cleanStage(job);delete job.cleanupWarning;}catch{job.cleanupWarning='A previous working folder is still in use. Close programs using it and try again.';}
     await this.loadDownloader();
     await this.toolStore.restore();
     this.proxy=await startPublicProxy(publicTarget);
     this.versions={};
-    for(const [name,args] of [['yt-dlp',['--ignore-config','--version']],['ffmpeg',['-version']],['ffprobe',['-version']],['node',['--version']]]) {
-      if(this.closing)break;
+    await Promise.all([['yt-dlp',['--ignore-config','--version']],['ffmpeg',['-version']],['ffprobe',['-version']],['node',['--version']]].map(async([name,args])=>{
+      if(this.closing)return;
       try { this.versions[name]=(await this.run(this.tool(name),args,{timeout:20_000})).trim().split('\n')[0].slice(0,120); }
       catch { this.versions[name]='Not available'; }
       this.changed();
-    }
+    }));
     this.ready=!this.closing&&Object.keys(this.versions).length===4&&Object.values(this.versions).every(v=>v!=='Not available');
     this.initializing=false;
     this.changed();

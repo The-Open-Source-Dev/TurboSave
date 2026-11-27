@@ -3,12 +3,12 @@ import https from 'node:https';import {createHash} from 'node:crypto';import {pu
 import {readFile,writeFile} from 'node:fs/promises';import path from 'node:path';
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
 const hosts=new Set(['api.github.com','github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','nodejs.org']);
-export const desktopRepo='chanthupaa/TurboSave';
+export const desktopRepo='The-Open-Source-Dev/TurboSave';
 const {yt,ff,node}=manifest.publishers;
 const setupTools=[['yt-dlp',yt],['ffmpeg',ff],['node',node]];
-function needsVersion(reported,minimum){
+function missingVersion(reported){
   const version=reported?.match(/(?:^|version )v?(\d+(?:\.\d+){1,3})/)?.[1];
-  return !version||newer(minimum,version);
+  return !version;
 }
 export function newer(latest,current){
   const parse=value=>{const match=String(value).replace(/^v/,'').match(/^(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-beta\.(\d+))?$/);return match&&{parts:match.slice(1,5).map(v=>Number(v||0)),beta:match[5]===undefined?null:Number(match[5])};};
@@ -81,10 +81,19 @@ export class UpdateService{
   async dailyCheck({force=false}={}){
     if(!force&&!this.engine.settings.dailyEngineChecks)return;
     const file=path.join(this.engine.stateDir,'engine-check.json');let record;try{record=JSON.parse(await readFile(file,'utf8'));}catch{}
-    if(!force&&record&&Date.now()-record.checkedAt<24*60*60_000){this.engine.engineUpdates=record;this.engine.changed();return record;}
+    if(!force&&Array.isArray(record?.results)&&Number.isFinite(record.checkedAt)&&Date.now()-record.checkedAt>=0&&Date.now()-record.checkedAt<24*60*60_000){this.refreshChecks(record);this.engine.changed();return this.engine.engineUpdates;}
     const recordNext={checkedAt:Date.now(),results:[]};
     for(const kind of ['yt-dlp','ffmpeg','node'])try{const info=await this.check(kind);const {url,sha256,...publicInfo}=info;recordNext.results.push(publicInfo);}catch{recordNext.results.push({kind,error:'Update check unavailable. Your current engines were kept.'});}
-    await writeFile(file,JSON.stringify(recordNext),{mode:0o600});this.engine.engineUpdates=recordNext;this.engine.changed();return recordNext;
+    await writeFile(file,JSON.stringify(recordNext),{mode:0o600});this.refreshChecks(recordNext);this.engine.changed();return this.engine.engineUpdates;
+  }
+  refreshChecks(record=this.engine.engineUpdates){
+    if(!record)return;
+    this.engine.engineUpdates={...record,results:record.results.map(info=>{
+      if(info.error||!info.latest)return info;
+      const current=this.engine.versions[info.kind]||'Not available';
+      const version=info.kind==='ffmpeg'?current.match(/^ffmpeg version ([\d.]+)/)?.[1]:current;
+      return {...info,current,available:current==='Not available'||newer(info.latest,version||'0')};
+    })};
   }
   async installTool(kind,{force=false}={}){
     if(kind==='yt-dlp')return this.installDownloader();
@@ -95,7 +104,7 @@ export class UpdateService{
       const bytes=await this.read(info.url,{limit:300_000_000,signal:AbortSignal.timeout(300_000)});
       await this.engine.toolStore.install(kind,bytes,{version:info.latest,sha256:info.sha256});
       return {installed:true,message:`Verified ${kind} ${info.latest} is ready.`};
-    }finally{this.busy=false;this.engine.maintenance=false;this.engine.toolStatus=null;this.engine.changed();void this.engine.pump();}
+    }finally{this.busy=false;this.engine.maintenance=false;this.engine.toolStatus=null;this.refreshChecks();this.engine.changed();void this.engine.pump();}
   }
   async repair(){
     if(this.repairing||this.engine.initializing||this.engine.closing||!this.engine.versions)return;
@@ -107,7 +116,7 @@ export class UpdateService{
     let current;
     try{
       for(const [kind,record] of setupTools){
-        if(!needsVersion(engine.versions[kind],record.version)&&!(kind==='ffmpeg'&&needsVersion(engine.versions.ffprobe,record.version)))continue;
+        if(!missingVersion(engine.versions[kind])&&!(kind==='ffmpeg'&&missingVersion(engine.versions.ffprobe)))continue;
         current=kind;
         engine.toolStatus=`Downloading and verifying ${kind} ${record.version}…`;
         engine.changed();
@@ -140,17 +149,18 @@ export class UpdateService{
     }finally{
       this.repairing=this.busy=engine.maintenance=false;
       engine.toolStatus=null;
+      this.refreshChecks();
       engine.changed();
       void engine.pump();
     }
   }
   needsSetup(){
-    return [...setupTools,['ffprobe',ff]].some(([name,record])=>needsVersion(this.engine.versions?.[name],record.version));
+    return ['yt-dlp','ffmpeg','ffprobe','node'].some(name=>missingVersion(this.engine.versions?.[name]));
   }
   async rollback(kind){
     if(kind==='yt-dlp')return this.engine.useBundledDownloader();
     this.engine.assertIdleForUpdate();this.engine.maintenance=true;this.engine.changed();
-    try{await this.engine.toolStore.rollback(kind);}finally{this.engine.maintenance=false;this.engine.changed();void this.engine.pump();}
+    try{await this.engine.toolStore.rollback(kind);}finally{this.engine.maintenance=false;this.refreshChecks();this.engine.changed();void this.engine.pump();}
   }
   async installDownloader(){
     if(this.busy)throw Error('An engine update is already running.');this.engine.assertIdleForUpdate();this.busy=true;this.engine.maintenance=true;this.engine.changed();
@@ -161,6 +171,6 @@ export class UpdateService{
       const bytes=await this.read(base+'yt-dlp.exe',{limit:80_000_000,signal:AbortSignal.timeout(120_000)});
       if(createHash('sha256').update(bytes).digest('hex')!==expected||bytes.toString('ascii',0,2)!=='MZ')throw Error('Downloader verification failed. The current engine was kept.');
       await this.engine.installDownloader(bytes,info.latest,expected);return {...info,installed:true,message:`Verified yt-dlp ${info.latest} is ready.`};
-    }finally{this.busy=false;this.engine.maintenance=false;this.engine.changed();void this.engine.pump();}
+    }finally{this.busy=false;this.engine.maintenance=false;this.refreshChecks();this.engine.changed();void this.engine.pump();}
   }
 }

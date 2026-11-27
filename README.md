@@ -4,16 +4,16 @@
 
 **Save videos and audio for offline playback.** Paste a link, pick a format and quality, and save the file on your device. TurboSave is free and open source. No TurboSave account required.
 
-**[Download for Windows](https://github.com/chanthupaa/TurboSave/releases/download/desktop-v0.8.0-beta.6/TurboSave-Desktop-0.8.0-beta.6-setup.exe)** · [Portable Windows app](https://github.com/chanthupaa/TurboSave/releases/download/desktop-v0.8.0-beta.6/TurboSave-Desktop-0.8.0-beta.6-portable.exe) · [Android source](android/) · [All releases](https://github.com/chanthupaa/TurboSave/releases)
+**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.6/TurboSave-Desktop-0.8.0-beta.6-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.6/TurboSave-Desktop-0.8.0-beta.6-portable.exe) · [Android source](android/) · [All releases](https://github.com/The-Open-Source-Dev/TurboSave/releases)
 
 ## Get TurboSave
 
 | Platform | Version | What’s available |
 | --- | --- | --- |
-| **Windows 10/11 x64** | `0.8.0-beta.6` | [Installer, portable app, matching source and SHA-256 checksums](https://github.com/chanthupaa/TurboSave/releases/tag/desktop-v0.8.0-beta.6) |
+| **Windows 10/11 x64** | `0.8.0-beta.6` | [Installer, portable app, matching source and SHA-256 checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.6) |
 | **Android** | `1.5.3+13` | [Source and build instructions](android/README.md) · [Release readiness](android/RELEASE_READINESS.md) |
 
-The Windows beta is unsigned. On first launch, connect to the internet so TurboSave can fetch and verify its download tools. The Android release currently offers source code only.
+The Windows beta is unsigned. First-time setup needs internet to download and verify the required tools. The Windows download links point to the published beta. Changes on the main branch can be newer than that build. The Android release currently offers source code only.
 
 ## What you can do
 
@@ -35,12 +35,12 @@ These previews show example data.
 
 </details>
 
-Available formats and qualities depend on the source. Sign-in, DRM and site restrictions can affect availability. Save only media you have permission to download. [TurboSave Web](https://github.com/chanthupaa/turbosave-web) is maintained separately.
+Available formats and qualities depend on the source. Sign-in, DRM and site restrictions can affect availability. Save only media you have permission to download. [TurboSave Web](https://github.com/The-Open-Source-Dev/turbosave-web) is maintained separately.
 
 ## Build from source
 
 ```sh
-git clone https://github.com/chanthupaa/TurboSave.git
+git clone https://github.com/The-Open-Source-Dev/TurboSave.git
 cd TurboSave
 ```
 
@@ -75,7 +75,7 @@ See the [Android build instructions](android/README.md) for the APK build and lo
 
 ## Contributing
 
-[Report a bug](https://github.com/chanthupaa/TurboSave/issues) with the platform, version, and steps to reproduce it. Remove private links and local file paths from examples. Use [private security reporting](SECURITY.md) for vulnerabilities.
+[Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) with the platform, version, and steps to reproduce it. Remove private links and local file paths from examples. Use [private security reporting](SECURITY.md) for vulnerabilities.
 
 [Windows contribution guide](desktop/CONTRIBUTING.md) · [Android contribution guide](android/CONTRIBUTING.md) · [GPL-3.0-only license](LICENSE)
 

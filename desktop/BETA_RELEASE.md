@@ -36,4 +36,4 @@ Try a public video you are permitted to download, pause/resume it, change its de
 
 Windows only in this release. Availability and actual quality depend on the source. DRM/live streams are unsupported. Optional YouTube connection supports regular Firefox profiles in the standard Firefox folder, with occasional reconnection; Chrome/Edge and other sites' sessions are unsupported. One active transfer; bounded working queue; up to 1,000 entries per playlist import. Estimated sizes may change. Resumable parts intentionally remain for paused jobs. See the validation report for what was tested live versus with generated fixtures.
 
-The Windows source is in https://github.com/chanthupaa/TurboSave/tree/main/desktop. Release-binary uploads remain paused. Public binary publication requires the matching dependency-source coverage documented in DEPENDENCY_SOURCES.md.
+The Windows source is in https://github.com/The-Open-Source-Dev/TurboSave/tree/main/desktop. The published beta.6 packages fetch the media tools from their publishers. See DEPENDENCY_SOURCES.md for the distinction between beta.6 and earlier bundled candidates.

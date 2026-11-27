@@ -2,16 +2,16 @@
 
 Free, open-source video downloads on Windows 10/11 x64. Built with Electron, yt-dlp and FFmpeg.
 
-**Windows 0.8.0-beta.6:** First launch checks TurboSave's download tools and fetches the tested versions if needed. Internet is required for the first setup. Existing verified tools at or above the tested versions are reused. See [dependency source status](DEPENDENCY_SOURCES.md).
+**Windows 0.8.0-beta.6 source:** The workspace opens while local download tools are verified. Missing or unusable tools are repaired with tested versions; first-time setup requires internet. Healthy verified tools remain in use until you choose an update. See [dependency source status](DEPENDENCY_SOURCES.md).
 
-[Releases](https://github.com/chanthupaa/TurboSave/releases) · [Report a bug](https://github.com/chanthupaa/TurboSave/issues) · [Report a vulnerability privately](https://github.com/chanthupaa/TurboSave/security/advisories/new)
+[Releases](https://github.com/The-Open-Source-Dev/TurboSave/releases) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Report a vulnerability privately](https://github.com/The-Open-Source-Dev/TurboSave/security/advisories/new)
 
 ## Build the Windows app
 
 Install Node.js 24 LTS and Git, then run these commands in PowerShell:
 
 ```powershell
-git clone https://github.com/chanthupaa/TurboSave.git
+git clone https://github.com/The-Open-Source-Dev/TurboSave.git
 cd TurboSave/desktop
 npm ci
 npm run tools:prepare
@@ -25,13 +25,13 @@ Use `npm run build` for installer and portable outputs. Engine preparation downl
 
 Optional **Settings → YouTube connection** remembers a Firefox YouTube session after explicit permission. Sign in in Firefox, return to TurboSave, and choose **Remember this session**. Only YouTube cookies are copied, encrypted for the current Windows account and reused for YouTube requests. Disconnect removes TurboSave's saved copy. Verification pauses the playlist instead of failing later entries. Sessions may expire and YouTube can still deny access; no bypass or permanent access is promised. Chrome/Edge and custom Firefox profiles outside the standard Firefox folder are not supported for this feature. See [security details](SECURITY.md#optional-youtube-connection).
 
-This source update is maintained in the combined TurboSave repository. Release-binary uploads remain paused until redistribution requirements are met.
+This source update is maintained in the combined TurboSave repository. The published Windows beta and its matching source archive are on the release page.
 
 ## 0.8.0-beta.4
 
 New download, Batch and Playlist destinations follow the saved default folder. A per-screen custom choice is labelled and can be reset with Use default; existing queued items retain their original folder. See `FOLDER_FIX_VALIDATION.md` for this patch's checks.
 
-This security beta verifies engines before use, caches unchanged engine hashes, hardens Electron's packaged runtime, authenticates the local download proxy and adds privacy-safe diagnostic export. See `SECURITY.md` for controls and limits, and `SIGNING.md` for the remaining maintainer signing setup. Desktop update links require signed metadata; no release key is configured yet.
+This security beta verifies engines before use, caches unchanged engine hashes, hardens Electron's packaged runtime, authenticates the local download proxy and adds privacy-safe diagnostic export. See `SECURITY.md` for controls and limits, and `SIGNING.md` for the remaining maintainer signing setup. Desktop update links use the official TurboSave GitHub releases.
 
 Free, open-source downloads on your computer. Windows 10/11 x64; unsigned beta.
 
@@ -41,7 +41,7 @@ Free, open-source downloads on your computer. Windows 10/11 x64; unsigned beta.
 - Playlist selections persist separately from the 20-item working queue. Groups restore paused after restart; resume them explicitly. Failed/unavailable entries are reported while remaining entries continue. Cancel stops future entries; it does not delete completed files.
 - Previews try up to four source-provided HTTPS candidates within a bounded deadline. **Retry preview** is available; an unavailable thumbnail does not prevent format selection. Dark source artwork is not treated as an error.
 - Fresh profiles use **Follow device theme**, **High** (eight media fragments when supported) and **Unlimited** speed. Upgrades retain saved preferences.
-- First launch downloads missing or outdated tools into the app data directory. Publisher update checks can be disabled in Settings. Available upgrades install on request. An offline installation with healthy tools continues working.
+- First launch downloads missing or unusable tools into the app data directory, with inline progress instead of a blocking setup dialog. Publisher update checks can be disabled in Settings. Healthy older tools are kept; available upgrades install on request. An offline installation with healthy tools continues working.
 - Onboarding confirms your folder, then offers a short optional guide. Replay it from Settings anytime.
 
 Temporary parts remain in ownership-marked job folders for safe resume and cleanup. Final output uses exclusive same-volume linking where available, falling back to an exclusive copy; existing files are never overwritten. A paused job intentionally retains parts. Cleanup warnings identify folders that Windows still has locked.
@@ -75,9 +75,9 @@ Settings offers a speed limit for new or resumed downloads. Pause/resume an acti
 
 ## Updates and signed releases
 
-Engine metadata checks run at most daily by default and can be disabled or triggered manually. Downloader checks use the official `yt-dlp/yt-dlp` stable release feed. Installed updates must match the publisher checksum and pass a version check. Their hashes are checked again at startup. Downloads and source checks must be idle during an engine update.
+Engine metadata checks run quietly in the background at most daily by default and can be disabled or triggered manually. Available yt-dlp and FFmpeg updates appear in a nonmodal notice with **Install update** and **Later**. Later dismisses that version for the current app session. Slow or offline publisher checks do not block the workspace or healthy engines. Downloads unlock after local verification finishes. Downloader checks use the official `yt-dlp/yt-dlp` stable release feed. Installed updates must match the publisher checksum and pass a version check. Their hashes are checked again at startup. Downloads and source checks must be idle during an engine update.
 
-App update checks need the public **desktop** GitHub release repository, entered as `owner/repository`. No desktop repository has been configured by this task. The app compares its version with the latest release and opens that repository's release downloads; it does not silently download or execute desktop installers. GitHub/network errors are reported without claiming the app is up to date.
+App update checks use the official TurboSave GitHub release repository and select newer Windows installer or portable releases. Android and source-only releases are excluded. Release downloads open in the browser; the app does not silently download or execute desktop installers. GitHub/network errors are reported without claiming the app is up to date.
 
 The normal build remains unsigned. A separate credential-required signing build is prepared in `scripts/build-signed.mjs`; see `SIGNING.md`. A signing certificate/service and publisher verification are still needed before a genuinely signed public release can be produced.
 

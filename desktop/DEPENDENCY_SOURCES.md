@@ -20,9 +20,9 @@ The candidate retains bundled engine license files and Electron notices. Before 
 
 Unresolved gate: an authoritative matching-source/build-provenance bundle for all GPL-covered binary dependencies has not been assembled merely by preparing this beta. Do not describe this candidate as license-complete until that review is resolved. Signing and fresh-device testing are separate gates.
 
-## Publication review — 29 October 2026
+## Historical publication review — October–November 2026
 
-The Windows repository is `chanthupaa/turbosave-desktop`. It was made private at the maintainer's request on 1 November 2026 and must remain private until the maintainer chooses otherwise. Only Windows application source is maintained here. Earlier bundled installers remain in a GitHub draft release; binary uploads are paused while this gate remains open.
+This review concerned the former standalone Windows repository, `chanthupaa/turbosave-desktop`, and its bundled beta.5 candidate. Current Windows source is in the combined TurboSave repository.
 
 The exact Gyan 9.0.2 release identifies FFmpeg commit `946fcce07b`; its release assets provide binaries and its repository root provides a README, not a complete matching build/dependency source kit. The bundled build enables GPL/version3 and libraries including x264, x265, xvid and rubberband. The FFmpeg commit alone does not establish complete source/build coverage for these bundled libraries. The yt-dlp third-party notice also lists GPL/LGPL-covered bundled components and an upstream source-request contact. Do not make an unsupported promise that TurboSave already possesses every corresponding source needed to satisfy such requests.
 

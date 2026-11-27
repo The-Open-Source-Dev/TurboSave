@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Windows tests and unsigned package
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run security:secrets
+      - run: npm audit --audit-level=high
+      # Bundled-engine integration tests self-skip on a clean checkout.
+      - run: npm test
+      - name: Install Electron for packaging only
+        run: node node_modules/electron/install.js
+      # beforePack validates the tracked manifest; no downloader engines are needed.
+      - name: Check unsigned Windows directory build
+        run: npm run build:dir -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+  android:
+    name: Flutter and native JVM tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: android
+    env:
+      TURBOSAVE_LIVE_PROBE: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      # Chaquopy's build interpreter must match the app's Python major/minor.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
+      - name: Check unrestricted Flutter policy
+        run: flutter test --no-pub --flavor unrestricted --dart-define=EXPECT_OPEN=true test/flavor_policy_test.dart test/variant_release_test.dart
+      - name: Install Android SDK packages used by Flutter 3.47.5
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - name: Configure runner SDK paths and Chaquopy interpreter
+        run: |
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+          echo "TURBOSAVE_BUILD_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+      - name: Run JVM tests for both Android flavors
+        working-directory: android/android
+        run: bash gradlew --no-daemon --console=plain :app:testRestrictedDebugUnitTest :app:testUnrestrictedDebugUnitTest
+
+  extractor:
+    name: Python extractor tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: android
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      # Tests mock extraction/transport and need no third-party packages or SDK.
+      - run: python -m unittest discover -s test -p '*_test.py' -v

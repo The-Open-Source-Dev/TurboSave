@@ -26,6 +26,49 @@ async function fixture({welcome=false,duplicate=false,outputConflict=false,initi
   return {dom,$,calls,click,fetch,folder:value=>folderChoice=value,updateState:async value=>{Object.assign(state,value);emit();await tick();},failFetch:()=>rejectFetch=true,failFinish:()=>finishError=true};
 }
 
+test('startup keeps the workspace visible while local tools are verified',async()=>{
+ const f=await fixture({initializing:true});try{
+  assert.equal(f.$('#tool-setup').hidden,true);assert.equal(f.$('dialog[open]'),null);
+  assert.equal(f.$('#message').textContent,'');assert.equal(f.$('#source-url').disabled,false);assert.equal(f.$('#fetch').disabled,true);
+  await f.click('[data-view="settings"]');assert.equal(f.$('#view-settings').hidden,false);
+  await f.updateState({initializing:false,ready:true});assert.equal(f.$('#tool-setup').hidden,true);assert.equal(f.$('#fetch').disabled,false);
+ }finally{f.dom.window.close();}
+});
+
+test('missing tools show inline setup and retry without blocking navigation',async()=>{
+ const f=await fixture({welcome:true,initializing:true});try{
+  await f.updateState({initializing:false,maintenance:true,ready:false,toolStatus:'Downloading and verifying yt-dlp…'});
+  assert.equal(f.$('#tool-setup').hidden,false);assert.equal(f.$('#tool-setup').tagName,'SECTION');assert.equal(f.$('dialog[open]'),null);
+  assert.match(f.$('#setup-status').textContent,/Downloading/);
+  await f.click('[data-view="settings"]');assert.equal(f.$('#view-settings').hidden,false);
+  await f.updateState({maintenance:false,toolStatus:null,engineUpdateWarning:'Setup could not finish. Retry setup.'});
+  assert.equal(f.$('#setup-retry').hidden,false);assert.equal(f.$('#fetch').disabled,true);
+ }finally{f.dom.window.close();}
+});
+
+test('available engine updates wait for a click and Later dismisses each version',async()=>{
+ const f=await fixture();try{
+  const results=[{kind:'yt-dlp',latest:'2026.11.27',available:true},{kind:'ffmpeg',latest:'9.0.2',available:true}];let installs=0;
+  f.dom.window.turbo.installTool=async kind=>{installs++;assert.equal(kind,'ffmpeg');await f.updateState({engineUpdates:{results:results.map(r=>({...r,available:false}))}});return {installed:true,message:'Verified FFmpeg is ready.'};};
+  await f.updateState({engineUpdates:{results}});assert.equal(installs,0);assert.equal(f.$('#engine-update-notice').hidden,false);assert.equal(f.$('dialog[open]'),null);
+  assert.match(f.$('#engine-update-message').textContent,/yt-dlp 2026.11.27/);
+  await f.click('#engine-update-later');assert.match(f.$('#engine-update-message').textContent,/ffmpeg 9.0.2/);
+  await f.click('#engine-update-install');assert.equal(installs,1);assert.equal(f.$('#engine-update-notice').hidden,true);
+  await f.updateState({engineUpdates:{results:[results[0]]}});assert.equal(f.$('#engine-update-notice').hidden,true);
+  await f.updateState({engineUpdates:{results:[{...results[0],latest:'2026.11.28'}]}});assert.equal(f.$('#engine-update-notice').hidden,false);
+ }finally{f.dom.window.close();}
+});
+
+test('update installation waits for downloads and remains retryable after a failure',async()=>{
+ const f=await fixture();try{
+  let installs=0;f.dom.window.turbo.installEngine=async()=>{installs++;if(installs===1)throw Error('Checksum verification failed.');await f.updateState({engineUpdates:{results:[]}});return {installed:true,message:'Verified yt-dlp is ready.'};};
+  await f.updateState({activeId:'running',engineUpdates:{results:[{kind:'yt-dlp',latest:'2026.11.27',available:true}]}});
+  assert.equal(f.$('#engine-update-install').disabled,true);await f.click('#engine-update-install');assert.equal(installs,0);
+  await f.updateState({activeId:null});await f.click('#engine-update-install');assert.equal(installs,1);assert.match(f.$('#toast').textContent,/Checksum/);assert.equal(f.$('#engine-update-notice').hidden,false);assert.equal(f.$('#engine-update-install').disabled,false);
+  await f.click('#engine-update-install');assert.equal(installs,2);assert.equal(f.$('#engine-update-notice').hidden,true);
+ }finally{f.dom.window.close();}
+});
+
 test('app update action enables the release link only for a newer Windows build',async()=>{
  const f=await fixture();try{
   assert.equal(f.$('#release-repo'),null);assert.equal(f.$('#save-release-repo'),null);

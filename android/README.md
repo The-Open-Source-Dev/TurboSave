@@ -2,7 +2,7 @@
 
 Flutter Android app with local yt-dlp/Python extraction and Android-managed downloads. Current source version: **1.5.3+13**. Original recovery files are preserved in `_private-backups/`; current source includes repairs and a reconstructed native bridge.
 
-Source lives in the [combined TurboSave repository](https://github.com/chanthupaa/TurboSave). Source, tests, build configuration and license notices are included. Private recovery evidence, original archives, generated builds and signing configuration stay local. Earlier repair reports describe the audit work before the initial source commit; their local evidence paths are not uploaded.
+Source lives in the [combined TurboSave repository](https://github.com/The-Open-Source-Dev/TurboSave). Source, tests, build configuration and license notices are included. Private recovery evidence, original archives, generated builds and signing configuration stay local. Earlier repair reports describe the audit work before the initial source commit; their local evidence paths are not uploaded.
 
 Restricted and Open editions install side by side and support ARM 32-bit and ARM 64-bit phones. Restricted blocks identified YouTube/adult sources; Open has no such domain filter. Access permissions, DRM and source availability still apply. Share a text link, review details/quality, then explicitly start downloading. Browser previews cannot verify Android extraction, sharing or background behavior.
 

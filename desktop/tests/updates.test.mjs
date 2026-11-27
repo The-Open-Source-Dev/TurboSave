@@ -1,6 +1,34 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
 import {UpdateService,newer,checksumFor,githubBytes,desktopRepo} from '../src/updates.mjs';
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
+import {mkdtemp,writeFile} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
+
+test('daily checks reuse fresh metadata and stop advertising installed or newer versions',async()=>{
+ const stateDir=await mkdtemp(path.join(os.tmpdir(),'turbosave-daily-'));
+ await writeFile(path.join(stateDir,'engine-check.json'),JSON.stringify({checkedAt:Date.now(),results:[
+  {kind:'yt-dlp',latest:'2026.11.27',available:true},{kind:'ffmpeg',latest:'9.0.2',available:true},{kind:'node',latest:'v24.22.3',available:true}
+ ]}));
+ const engine={stateDir,settings:{dailyEngineChecks:true},ready:true,versions:{'yt-dlp':'2026.11.27',ffmpeg:'ffmpeg version 9.0.3-essentials_build',node:'v24.22.3'},changed(){}};
+ const service=new UpdateService({engine,read:async()=>{throw Error('Fresh cache must not contact the network.');}});
+ const record=await service.dailyCheck();assert.equal(record.results.length,3);assert.ok(record.results.every(result=>result.available===false));assert.equal(engine.ready,true);assert.equal(engine.maintenance,undefined);
+});
+
+test('slow or offline update checks leave healthy engines usable',async()=>{
+ const stateDir=await mkdtemp(path.join(os.tmpdir(),'turbosave-background-check-'));
+ const engine={stateDir,settings:{dailyEngineChecks:true},ready:true,versions:{'yt-dlp':'2026.11.26',ffmpeg:'ffmpeg version 9.0.1',node:'v24.22.3'},changed(){}};
+ let release;const gate=new Promise(resolve=>release=resolve),service=new UpdateService({engine});
+ service.check=async kind=>{await gate;if(kind==='ffmpeg')throw Error('offline');return {kind,latest:kind==='yt-dlp'?'2026.11.27':'v24.22.3',available:true};};
+ const checking=service.dailyCheck({force:true});
+ assert.equal(engine.ready,true);assert.equal(engine.maintenance,undefined);release();
+ const result=await checking;assert.equal(result.results[0].available,true);assert.match(result.results[1].error,/unavailable/);assert.equal(result.results[2].available,false);assert.equal(engine.ready,true);
+});
+
+test('repair keeps healthy older tools instead of silently upgrading them',async()=>{
+ const versions={'yt-dlp':'2025.01.01',ffmpeg:'ffmpeg version 7.0',ffprobe:'ffprobe version 7.0',node:'v24.1.0'},before={...versions};let reads=0;
+ const engine={versions,ready:true,changed(){},pump(){},assertIdleForUpdate(){}};
+ const service=new UpdateService({engine,read:async()=>{reads++;throw Error('Healthy tools must not be downloaded automatically.');}});
+ assert.equal(service.needsSetup(),false);await service.repair();assert.equal(reads,0);assert.deepEqual(versions,before);assert.equal(engine.ready,true);
+});
 
 test('first-launch setup uses pinned providers, retries a missing pair and keeps healthy tools',async()=>{
   const {yt,ff,node}=manifest.publishers;

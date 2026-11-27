@@ -175,7 +175,7 @@ if(setupSmoke){
   await writeFile(path.join(engine.stateDir,'setup-report.json'),JSON.stringify({ok:!error,error,neededSetup,version:app.getVersion(),packaged:app.isPackaged,engines:engine.versions,onboardingComplete:engine.onboardingComplete,jobs:engine.jobs.length},null,2));
   app.quit();
 }else if(!smoke&&!workflowTest&&!duplicateSmoke&&!ipcSmoke&&!detailsSmoke&&!reliabilitySmoke&&!experienceSmoke&&!betaSmoke&&!youtubeSmoke){
-  void (async()=>{if(updates.needsSetup())await updates.repair();await updates.dailyCheck();})().catch(()=>{});
+  void (async()=>{if(!engine.ready&&updates.needsSetup())await updates.repair();await updates.dailyCheck();})().catch(()=>{});
   const daily=setInterval(()=>{void updates.dailyCheck().catch(()=>{});},60*60_000);daily.unref();
 }
 if(youtubeSmoke){
