@@ -74,7 +74,7 @@ jobs:
       - name: Check unrestricted Flutter policy
         run: flutter test --no-pub --flavor unrestricted --dart-define=EXPECT_OPEN=true test/flavor_policy_test.dart test/variant_release_test.dart
       - name: Install Android SDK packages used by Flutter 3.47.5
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+        run: '"${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"'
       - name: Configure runner SDK paths and Chaquopy interpreter
         run: |
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
