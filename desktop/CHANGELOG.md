@@ -1,5 +1,12 @@
 # Changes
 
+## 0.8.0-beta.7
+
+- Add Video Clipper to choose a start and end time and save the selected segment through the normal download queue.
+- Show fetched titles and available qualities while the thumbnail loads.
+- Keep the workspace available during engine verification and check for updates in the background.
+- Add verified offline engine setup and strengthen Windows package and update checks.
+
 ## 0.8.0-beta.6
 
 - Set up download tools on first launch using pinned, checksum-verified publisher downloads. Existing verified versions at or above the tested baseline are reused.

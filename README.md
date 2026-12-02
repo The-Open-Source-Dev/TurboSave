@@ -4,13 +4,13 @@
 
 **Save videos and audio for offline playback.** Paste a link, pick a format and quality, and save the file on your device. TurboSave is free and open source. No TurboSave account required.
 
-**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.6/TurboSave-Desktop-0.8.0-beta.6-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.6/TurboSave-Desktop-0.8.0-beta.6-portable.exe) · [Android source](android/) · [All releases](https://github.com/The-Open-Source-Dev/TurboSave/releases)
+**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.7/TurboSave-Desktop-0.8.0-beta.7-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.7/TurboSave-Desktop-0.8.0-beta.7-portable.exe) · [Android source](android/) · [All releases](https://github.com/The-Open-Source-Dev/TurboSave/releases)
 
 ## Get TurboSave
 
 | Platform | Version | What’s available |
 | --- | --- | --- |
-| **Windows 10/11 x64** | `0.8.0-beta.6` | [Installer, portable app, matching source and SHA-256 checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.6) |
+| **Windows 10/11 x64** | `0.8.0-beta.7` | [Installer, portable app, matching source and SHA-256 checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.7) |
 | **Android** | `1.5.3+13` | [Source and build instructions](android/README.md) · [Release readiness](android/RELEASE_READINESS.md) |
 
 The Windows beta is unsigned. First-time setup needs internet to download and verify the required tools. The Windows download links point to the published beta. Changes on the main branch can be newer than that build. The Android release currently offers source code only.
