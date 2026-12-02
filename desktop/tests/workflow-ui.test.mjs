@@ -26,6 +26,33 @@ async function fixture({welcome=false,duplicate=false,outputConflict=false,initi
   return {dom,$,calls,click,fetch,folder:value=>folderChoice=value,updateState:async value=>{Object.assign(state,value);emit();await tick();},failFetch:()=>rejectFetch=true,failFinish:()=>finishError=true};
 }
 
+test('Video Clipper keeps range markers, timestamps and regular queue submission in sync',async()=>{
+ const f=await fixture({extraMedia:{duration:90,thumbnail:false,formats:[
+  {id:'hd',quality:'1080p',height:1080,kind:'video',extension:'mp4',sound:'with',clipCapable:true},
+  {id:'unsupported',quality:'4K',height:2160,kind:'video',extension:'mp4',sound:'with',clipCapable:false}
+ ]}});try{
+  const w=f.dom.window,change=(element,type='input')=>element.dispatchEvent(new w.Event(type,{bubbles:true}));
+  await f.click('[data-view="clipper"]');
+  f.$('#clip-url').value='https://example.com/media';
+  f.$('#clip-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();
+  assert.equal(f.$('#clip-title').textContent,'Video 1');
+  assert.equal(f.$('#clip-format').options.length,1);
+  f.$('#clip-start-marker').value='2500';change(f.$('#clip-start-marker'));
+  assert.equal(f.$('#clip-start').value,'00:00:02.500');
+  f.$('#clip-end').value='bad';change(f.$('#clip-end'));
+  assert.equal(f.$('#clip-download').disabled,true);
+  f.$('#clip-end').value='00:05';change(f.$('#clip-end'));
+  assert.equal(f.$('#clip-end-marker').value,'5000');
+  w.turbo.clipPreview=async()=>{throw Error('no preview');};
+  await f.click('#clip-play');
+  assert.match(f.$('#clip-status').textContent,/Playback is unavailable/);
+  f.$('#clip-mode').value='accurate';change(f.$('#clip-mode'),'change');
+  await f.click('#clip-download');
+  assert.deepEqual(JSON.parse(JSON.stringify(f.calls.single[0].clip)),{startMs:2500,endMs:5000,mode:'accurate'});
+  assert.equal(f.$('#view-activity').hidden,false);
+ }finally{f.dom.window.close();}
+});
+
 test('startup keeps the workspace visible while local tools are verified',async()=>{
  const f=await fixture({initializing:true});try{
   assert.equal(f.$('#tool-setup').hidden,true);assert.equal(f.$('dialog[open]'),null);
@@ -227,6 +254,26 @@ test('download overview filters local history and keeps finished rows compact',a
 });
 test('single and batch use distinct DOM controls and retain exact independent selections',async()=>{
  const f=await fixture();try{const doc=f.dom.window.document;await f.fetch('https://example.com/single','1080');await f.click('[data-view="bulk"]');assert.equal(doc.querySelector('#batch-source-url').value,'');assert.equal(doc.querySelector('#batch-result').hidden,true);await f.fetch('https://example.com/batch','720');assert.equal(doc.querySelector('#source-url').value,'https://example.com/single');assert.equal(doc.querySelector('#format').value,'1080');await f.click('[data-view="download"]');assert.equal(doc.querySelector('#batch-format').value,'720');assert.equal(doc.querySelector('#view-bulk').hidden,true);assert.equal(doc.querySelector('.workflow-switch'),null);assert.ok(doc.querySelector('.nav-settings'));}finally{f.dom.window.close();}
+});
+test('formats are usable before preview arrival and a stale preview is ignored',async()=>{
+ const f=await fixture();
+ try{
+  const pending=new Map();
+  f.dom.window.turbo.retryPreview=({id})=>new Promise(resolve=>pending.set(id,resolve));
+  await f.fetch('https://example.com/first','1080');
+  assert.match(f.$('#media-title').textContent,/Video 1/);
+  assert.equal(f.$('#download').disabled,false);
+  assert.equal(f.$('#thumbnail-placeholder').textContent,'Loading preview…');
+  await f.fetch('https://example.com/second','720');
+  pending.get('media-0')({preview:'data:image/png;base64,YQ=='});
+  await tick();
+  assert.equal(f.$('#media-thumbnail').getAttribute('src'),null);
+  assert.equal(f.$('[data-retry-preview]').disabled,true);
+  pending.get('media-1')({preview:'data:image/png;base64,Yg=='});
+  await tick();
+  assert.equal(f.$('#media-thumbnail').getAttribute('src'),'data:image/png;base64,Yg==');
+  assert.equal(f.$('#format').value,'720');
+ }finally{f.dom.window.close();}
 });
 test('a pending single fetch cannot overwrite the Batch workspace after navigation',async()=>{
  const f=await fixture();try{const w=f.dom.window,doc=w.document,original=w.turbo.inspect;let resolve;w.turbo.inspect=source=>new Promise(done=>{resolve=async()=>done(await original(source));});doc.querySelector('#source-url').value='https://example.com/slow';doc.querySelector('#link-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();await f.click('[data-view="bulk"]');doc.querySelector('#batch-source-url').value='https://example.com/not-fetched';await resolve();await tick();assert.equal(doc.querySelector('#batch-result').hidden,true);assert.equal(doc.querySelector('#batch-source-url').value,'https://example.com/not-fetched');assert.equal(doc.querySelector('#result').hidden,false);}finally{f.dom.window.close();}

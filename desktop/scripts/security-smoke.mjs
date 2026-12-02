@@ -13,6 +13,10 @@ checks.push({name:'Production fuses disable Node/debug injection and enforce ASA
 const executableBytes=await readFile(exe),runtimeSha256=createHash('sha256').update(executableBytes).digest('hex'),executable=NtExecutable.from(executableBytes),resources=NtExecutableResource.from(executable),entry=resources.entries.find(item=>String(item.type).toUpperCase()==='INTEGRITY'&&String(item.id).toUpperCase()==='ELECTRONASAR');assert.ok(entry,'Missing integrity resource');
 const integrity=JSON.parse(Buffer.from(entry.bin).toString('utf8')),asar=path.join(original,'resources/app.asar');
 assert.equal(integrity[0].value,createHash('sha256').update(getRawHeader(asar).headerString).digest('hex'));checks.push({name:'Executable pins the matching ASAR header hash',passed:true});
+if(process.argv.includes('--static-only')){
+  for(const check of checks)console.log(check.name);
+  console.log('Runtime checks are handled by the packaged Windows test.');
+}else{
 await mkdir(path.join(root,'artifacts'),{recursive:true});const dir=await mkdtemp(path.join(root,'artifacts/security-runtime-'));
 async function run(folder,report,extraEnv={}){
   console.log('Checking '+path.basename(report));
@@ -32,3 +36,4 @@ try{
   const altered=await run(copy,path.join(dir,'bad-asar.json'));assert.notEqual(altered.exit,0);assert.equal(altered.report,null);assert.match(altered.output,/integrity|hash mismatch/i);checks.push({name:'Modified application code terminates before producing a successful IPC report',passed:true});
   const version=JSON.parse(extractFile(asar,'package.json').toString('utf8')).version,result={ok:true,packaged:true,version,runtimeSha256,tests:checks};await writeFile(path.join(root,'artifacts/packaged-security.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
 }finally{await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+}

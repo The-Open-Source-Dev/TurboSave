@@ -1,0 +1,21 @@
+#clip-editor .media-header { padding: 0; margin-bottom: 16px; flex-wrap: wrap; }
+#clip-editor .media-preview span { font-size: 12px; padding: 12px; }
+#clip-player { width: 100%; max-height: 360px; background: #111; border-radius: 10px; }
+#clip-editor h2 { text-wrap: balance; }
+#clip-editor p { text-wrap: pretty; }
+.clip-timeline { display: grid; gap: 8px; margin: 16px 0; }
+.clip-track { position: relative; height: 8px; border-radius: 8px; background: var(--line); overflow: hidden; }
+#clip-selection { position: absolute; height: 100%; background: var(--lime); }
+.clip-timeline label { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: center; gap: 8px; }
+.clip-timeline input { width: 100%; min-height: 32px; accent-color: var(--lime); }
+#clip-start, #clip-end {
+  display: block; width: 100%; min-width: 0; margin-top: 6px; padding: 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+#clip-editor .about-links { flex-wrap: wrap; }
+#clip-editor .destination-picker { margin-top: 12px; }
+#clip-range-info, #clip-position { font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) {
+  #clip-editor .playlist-options { grid-template-columns: 1fr; }
+}

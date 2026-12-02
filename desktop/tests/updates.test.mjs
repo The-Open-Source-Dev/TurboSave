@@ -1,7 +1,49 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
+import test from 'node:test';import assert from 'node:assert/strict';import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import {UpdateService,newer,checksumFor,githubBytes,desktopRepo} from '../src/updates.mjs';
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
-import {mkdtemp,writeFile} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
+
+test('app installation requires a pinned signature and matching unexpired installer bytes',async()=>{
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const trust={version:1,keys:[{id:'test-key',publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64')}]};
+ const latest='0.8.0-beta.7',tag='desktop-v'+latest,name=`TurboSave-Desktop-${latest}-setup.exe`;
+ const binary=Buffer.from('MZ non-executable test fixture'),asset={name,bytes:binary.length,sha256:createHash('sha256').update(binary).digest('hex')};
+ const record={schema:1,repository:desktopRepo,version:latest,issuedAt:new Date(Date.now()-30_000).toISOString(),expiresAt:new Date(Date.now()+30_000).toISOString(),assets:[asset]};
+ let result=binary,mode='valid';
+ const read=async url=>{
+   if(url.includes('api.github.com'))return Buffer.from(JSON.stringify([{tag_name:tag,assets:[{name,size:asset.bytes,browser_download_url:`https://github.com/${desktopRepo}/releases/download/${tag}/${name}`}]}]));
+   const bytes=Buffer.from(JSON.stringify(mode==='expired'?{...record,expiresAt:new Date(Date.now()-10_000).toISOString()}:record));
+   if(url.endsWith('.sig.json'))return Buffer.from(JSON.stringify({algorithm:'Ed25519',keyId:'test-key',signature:sign(null,mode==='bad signature'?Buffer.from('wrong manifest'):bytes,privateKey).toString('base64')}));
+   if(url.endsWith('.json'))return bytes;
+   if(mode==='interrupted')throw Error('interrupted fixture');
+   return result;
+ };
+ const service=new UpdateService({engine:{},appVersion:'0.8.0-beta.6',trust,read});
+ const info=await service.check('app');assert.equal(info.verifiedInstaller,true);
+ assert.deepEqual(await service.downloadInstaller(info),{name,bytes:binary});
+ result=Buffer.from(binary);result[3]^=1;
+ await assert.rejects(service.downloadInstaller(info),/verification failed/);
+ mode='interrupted';await assert.rejects(service.downloadInstaller(info),/interrupted/);
+ mode='expired';await assert.rejects(service.downloadInstaller(info),/expired/);
+ mode='bad signature';await assert.rejects(service.downloadInstaller(info),/signature verification failed/);
+ const fallback=await service.check('app');assert.equal(fallback.available,true);assert.ok(fallback.verificationMessage);
+ const untrusted=new UpdateService({engine:{},appVersion:'0.8.0-beta.6',trust:{version:1,keys:[]},read});
+ await assert.rejects(untrusted.downloadInstaller(info),/no trusted app update key/);
+});
+
+test('offline setup rejects an unverified local file without calling the installer or network',async t=>{
+ const folder=await mkdtemp(path.join(os.tmpdir(),'turbosave-offline-'));
+ t.after(()=>rm(folder,{recursive:true,force:true}));
+ const ff=manifest.publishers.ff;
+ await writeFile(path.join(folder,path.posix.basename(new URL(ff.url).pathname)),'corrupt archive');
+ let installs=0,reads=0;
+ const engine={versions:{'yt-dlp':'2026.10.26',ffmpeg:'Not available',ffprobe:'Not available',node:'v24.22.1'},
+   changed(){},pump(){},assertIdleForUpdate(){},toolStore:{install(){installs++;}}};
+ const service=new UpdateService({engine,read:async()=>{reads++;}});
+ await service.repair({offlineDirectory:folder});
+ assert.equal(installs,0);assert.equal(reads,0);assert.equal(engine.ready,false);
+ assert.match(engine.engineUpdateWarning,/Offline setup could not verify or install ffmpeg/);
+});
 
 test('daily checks reuse fresh metadata and stop advertising installed or newer versions',async()=>{
  const stateDir=await mkdtemp(path.join(os.tmpdir(),'turbosave-daily-'));

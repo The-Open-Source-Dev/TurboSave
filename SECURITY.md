@@ -1,5 +1,5 @@
 # Security reports
 
-Please do not post credentials, private media links, cookies or personal files in a public issue. For a vulnerability, use GitHub's private vulnerability reporting if enabled for this repository. Otherwise, contact the maintainer through the profile contact listed on GitHub and request a private reporting channel before sending details.
+Report vulnerabilities privately. GitHub private vulnerability reporting is currently disabled for TurboSave. Use the contact details on the [maintainer's GitHub profile](https://github.com/The-Open-Source-Dev) if available. If the profile lists no private contact, open a generic issue asking for a private channel and wait for the maintainer to respond before sharing details.
 
-Include the affected app and version, a minimal reproduction and the expected impact. We will acknowledge actionable reports and coordinate a fix before public disclosure.
+Once you have a private channel, include the affected app and version, the steps needed to observe the issue, and the expected impact. Redact tokens, cookies, private media links and personal paths. Coordinate a fix and disclosure date with the maintainer.

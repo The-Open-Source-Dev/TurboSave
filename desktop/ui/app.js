@@ -13,6 +13,8 @@ async function action(work){try{await work();}catch(error){notify(error.message)
 $('#theme-toggle').remove();$('#open-folder').remove();document.querySelector('.workflow-switch').remove();
 const settingsNav=$('[data-view="settings"]');settingsNav.classList.add('nav-settings');document.querySelector('.sidebar').insertBefore(settingsNav,document.querySelector('.sidebar-bottom'));
 const playlistNav=button('Playlists',()=>view('playlists'),'nav');playlistNav.dataset.view='playlists';playlistNav.prepend($('[data-view="bulk"] svg').cloneNode(true));document.querySelector('nav').insertBefore(playlistNav,$('[data-view="activity"]'));
+const clipNav=element('button','nav','Video Clipper');clipNav.type='button';clipNav.dataset.view='clipper';
+clipNav.prepend($('[data-view="download"] svg').cloneNode(true));document.querySelector('nav').insertBefore(clipNav,playlistNav);
 $('#link-form').before(template('<div class="destination-picker"><div><strong>Save to</strong><span data-folder></span></div><button type="button" class="quiet" data-choose-folder>Change</button><button type="button" class="quiet" data-default-folder hidden>Use default</button><button type="button" class="quiet" data-open-folder>Open folder ↗</button></div>'));
 $('#download').before(template('<button class="quiet" type="button" data-choose-folder>Change folder</button>'));
 $('#thumbnail-placeholder').textContent='Preview unavailable';$('#media-thumbnail').after(template('<button type="button" class="preview-retry quiet" data-retry-preview>Retry preview</button>'));
@@ -32,7 +34,7 @@ $('#engine-versions').nextElementSibling.textContent='TurboSave downloads verifi
 $('#use-bundled-engine').remove();
 const setupPanel=element('section','settings-card stack');
 setupPanel.id='tool-setup';setupPanel.hidden=true;setupPanel.setAttribute('aria-labelledby','setup-title');
-setupPanel.append(template('<h2 id="setup-title">Set up download tools</h2><p>TurboSave installs verified copies of missing tools. First-time setup requires internet.</p><p id="setup-status" role="status" aria-live="polite"></p><button id="setup-retry" class="primary" type="button" hidden>Retry setup</button>'));
+setupPanel.append(template('<h2 id="setup-title">Set up download tools</h2><p>TurboSave downloads and verifies missing tools. You can also use original publisher files copied from another PC.</p><p id="setup-status" role="status" aria-live="polite"></p><button id="setup-retry" class="primary" type="button" hidden>Retry setup</button>'));
 $('main').prepend(setupPanel);
 $('#setup-retry').addEventListener('click',()=>action(()=>window.turbo.repairTools()));
 const engineNotice=element('section','settings-card stack');
@@ -50,9 +52,10 @@ function showGuide(){guidePage=0;$('#guide-dialog').showModal();renderGuide();}
 $('#quick-guide').addEventListener('click',showGuide);$('#settings-guide').addEventListener('click',showGuide);
 $('#guide-close').addEventListener('click',()=>$('#guide-dialog').close());$('#guide-back').addEventListener('click',()=>{guidePage--;renderGuide();});$('#guide-next').addEventListener('click',()=>{if(guidePage===2)$('#guide-dialog').close();else{guidePage++;renderGuide();}});
 $('#tutorial-skip').addEventListener('click',()=>$('#tutorial-offer').close());$('#tutorial-show').addEventListener('click',()=>{$('#tutorial-offer').close();showGuide();});
-function view(name){if(!['download','bulk','playlists','activity','settings'].includes(name))return;if(['download','bulk','playlists'].includes(name))workflow=name;
+function view(name){if(!['download','bulk','playlists','clipper','activity','settings'].includes(name))return;if(['download','bulk','playlists'].includes(name))workflow=name;
+  if(name!=='clipper'&&!$('#clip-player').hidden)$('#clip-player').pause();
   document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==`view-${name}`);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===name));
-  $('#page-title').textContent={download:'New download',bulk:'Batch download',playlists:'Playlists',activity:'Your downloads',settings:'Settings'}[name];$('#breadcrumb').textContent={download:'YOUR NEXT SAVE',bulk:'BUILD YOUR LIST',playlists:'CHOOSE WHAT TO KEEP',activity:'ACTIVITY & HISTORY',settings:'MAKE IT YOURS'}[name];
+  $('#page-title').textContent={download:'New download',bulk:'Batch download',playlists:'Playlists',clipper:'Video Clipper',activity:'Your downloads',settings:'Settings'}[name];$('#breadcrumb').textContent={download:'YOUR NEXT SAVE',bulk:'BUILD YOUR LIST',playlists:'CHOOSE WHAT TO KEEP',clipper:'CUSTOM VIDEO RANGE',activity:'ACTIVITY & HISTORY',settings:'MAKE IT YOURS'}[name];
 }
 let duplicateReply=null;const duplicateAlerts=new Set();
 const duplicateDialog=element('dialog','welcome');duplicateDialog.id='duplicate-dialog';duplicateDialog.append(template('<h2 id="duplicate-title">Already in your download folder</h2><p id="duplicate-description"></p><p class="duplicate-file"></p><p>Keep the existing file, or save another copy.</p><div class="duplicate-actions"><button id="duplicate-keep" type="button" class="primary">Keep existing</button><button id="duplicate-save" type="button" class="quiet">Save another copy</button></div>'));duplicateDialog.setAttribute('aria-labelledby','duplicate-title');document.body.append(duplicateDialog);
@@ -83,10 +86,37 @@ class Composer{
         if(url.searchParams.has('v')||url.hostname==='youtu.be'){if(sourceReply)throw Error('Choose video or playlist in the open dialog.');$('#source-choice').showModal();const choice=await new Promise(resolve=>sourceReply=resolve);if(!choice)return;if(choice==='single'){url.searchParams.delete('list');source=url.href;}else{$('#playlist-url').value=source;view('playlists');void loadPlaylist();return;}}
         else{$('#playlist-url').value=source;view('playlists');void loadPlaylist();return;}}
       const result=await window.turbo.inspect(source,this.directory);if(generation!==this.generation)return;this.media=result;this.kind=result.formats.some(f=>f.kind==='video')?'video':'audio';this.sound=['with','without','unknown'].find(sound=>result.formats.some(f=>f.kind==='video'&&f.sound===sound))||'unknown';this.renderMedia();this.q('result').hidden=false;if(!this.bulk)$('#guide').hidden=true;this.renderFormats();this.message(`${result.formats.length} real formats found. Choose what you want to save.`);
+      if(result.thumbnail&&!result.preview)void this.retryPreview();
     }catch(error){this.message(error.message,true);}finally{this.busy=false;this.sync();this.q('fetch').textContent='Find formats →';}}
   renderMedia(){const m=this.media;this.q('media-title').textContent=m.title;this.q('media-platform').textContent=m.platform.toUpperCase();this.q('media-creator').textContent=m.creator?`By ${m.creator}`:'Creator not reported';this.q('media-meta').textContent=new URL(m.source).hostname;this.q('media-duration').textContent=durationText(m.duration);this.q('media-views').textContent=Number.isFinite(m.viewCount)?m.viewCount.toLocaleString():'Not reported';this.q('media-date').textContent=m.uploadDate?new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(m.uploadDate+'T00:00:00Z')):'Not reported';this.q('media-description').textContent=m.description||'';this.q('media-description').hidden=!m.description;this.q('video-count').textContent=String(m.formats.filter(f=>f.kind==='video').length);this.q('audio-count').textContent=String(m.formats.filter(f=>f.kind==='audio').length);this.setPreview(m.preview);}
   setPreview(preview){const image=this.q('media-thumbnail'),placeholder=this.q('thumbnail-placeholder'),id=this.media?.id;image.hidden=true;placeholder.hidden=false;placeholder.textContent='Preview unavailable';image.removeAttribute('src');image.alt=`Thumbnail for ${this.media?.title||'media'}`;image.onload=()=>{if(this.media?.id===id){image.hidden=false;placeholder.hidden=true;}};image.onerror=()=>{image.hidden=true;placeholder.hidden=false;if(!this.autoPreviewTried){this.autoPreviewTried=true;void this.retryPreview(true);}};if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(preview||''))image.src=preview;}
-  async retryPreview(skipCurrent=false){if(!this.media||this.previewBusy)return;this.previewBusy=true;const id=this.media.id,b=this.root.querySelector('[data-retry-preview]');b.disabled=true;b.textContent='Loading…';try{const result=await window.turbo.retryPreview({id,skipCurrent});if(this.media?.id===id){this.media.preview=result.preview;this.setPreview(result.preview);}}catch(error){this.message(error.message,true);}finally{this.previewBusy=false;b.disabled=false;b.textContent='Retry preview';}}
+  async retryPreview(skipCurrent=false){
+    const media=this.media;
+    if(!media||this.previewRequest===media)return;
+    this.previewRequest=media;
+    const button=this.root.querySelector('[data-retry-preview]');
+    button.disabled=true;
+    button.textContent='Loading…';
+    this.q('thumbnail-placeholder').textContent='Loading preview…';
+    try{
+      const result=await window.turbo.retryPreview({id:media.id,skipCurrent});
+      if(this.media!==media)return;
+      media.preview=result.preview;
+      if(result.preview){
+        media.thumbnailFilesize=result.thumbnailFilesize;
+        if(this.kind==='image')this.selectionNote();
+      }
+      this.setPreview(result.preview);
+    }catch{
+      if(this.media===media)this.setPreview(null);
+    }finally{
+      if(this.previewRequest===media){
+        this.previewRequest=null;
+        button.disabled=false;
+        button.textContent='Retry preview';
+      }
+    }
+  }
   async quickDuplicate(){
     if(!this.media||this.busy||this.submitting)return;
     const button=this.q('quick-duplicate'),status=this.q('quick-duplicate-status');
@@ -157,6 +187,132 @@ async function welcomeAction(work){if(welcomeBusy)return;welcomeBusy=true;$('#we
 $('#welcome-choose').addEventListener('click',()=>welcomeAction(()=>window.turbo.chooseFolder()));
 $('#welcome-continue').addEventListener('click',()=>welcomeAction(async()=>{update(await window.turbo.finishOnboarding());$('#tutorial-offer').showModal();}));
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>view(b.dataset.view)));
+
+let clipMedia=null,clipDuration=0,clipFolder=null,clipRequest=0,clipBusy=false,clipPreviewBusy=false,clipSubmitting=false,clipPreviewUrl=null,clipPreviewStart=0;
+function clipTimestamp(ms){
+  const seconds=Math.floor(ms/1000),pieces=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(value=>String(value).padStart(2,'0'));
+  return pieces.join(':')+(ms%1000?'.'+String(ms%1000).padStart(3,'0'):'');
+}
+function parseClipTimestamp(value){
+  const fields=value.trim().split(':');
+  if(fields.length>3||!/^\d+(?:\.\d{1,3})?$/.test(fields.at(-1))||
+     fields.slice(0,-1).some(part=>!/^\d+$/.test(part)))return NaN;
+  const values=fields.map(Number);
+  if(values.slice(1).some(part=>part>=60))return NaN;
+  return Math.round(values.reduce((total,part)=>total*60+part,0)*1000);
+}
+function clipStatus(text,error=false){
+  const status=$('#clip-status');status.textContent=text;status.hidden=!text;status.classList.toggle('error',error);
+}
+function clipSelection(){
+  const startMs=parseClipTimestamp($('#clip-start').value),endMs=parseClipTimestamp($('#clip-end').value);
+  if(!clipMedia||!Number.isSafeInteger(startMs)||!Number.isSafeInteger(endMs)||startMs<0||
+     endMs>clipDuration||endMs-startMs<100||endMs-startMs>7_200_000)return null;
+  return {startMs,endMs,mode:$('#clip-mode').value};
+}
+function syncClipper(){
+  $('#clip-fetch').disabled=clipBusy||!state?.ready||!state?.onboardingComplete;
+  const clip=clipSelection();
+  $('#clip-folder').textContent=clipFolder||state?.downloadsDir||'';
+  $('#clip-download').disabled=!clip||!$('#clip-format').value||clipSubmitting||!state?.ready;
+  $('#clip-play').disabled=!clip||!$('#clip-format').value||clipPreviewBusy||!state?.ready;
+  if(!clipMedia)return;
+  const start=parseClipTimestamp($('#clip-start').value),end=parseClipTimestamp($('#clip-end').value);
+  if(Number.isFinite(start))$('#clip-start-marker').value=String(start);
+  if(Number.isFinite(end))$('#clip-end-marker').value=String(end);
+  const bar=$('#clip-selection');
+  bar.style.left=`${clip?100*clip.startMs/clipDuration:0}%`;
+  bar.style.width=`${clip?100*(clip.endMs-clip.startMs)/clipDuration:0}%`;
+  $('#clip-range-info').textContent=clip?`Selected duration · ${clipTimestamp(clip.endMs-clip.startMs)}`:'Enter a range between 0.1 seconds and 2 hours, within the video.';
+  $('#clip-mode-info').textContent=$('#clip-mode').value==='accurate'?'Re-encodes the range for closer boundaries. Processing takes longer.':'Copies existing frames. Boundaries may move to nearby keyframes.';
+}
+function clearClipPreview(){
+  const player=$('#clip-player');
+  if(clipPreviewUrl){player.pause();player.removeAttribute('src');URL.revokeObjectURL(clipPreviewUrl);clipPreviewUrl=null;}
+  player.hidden=true;$('#clip-position').hidden=true;
+}
+function resetClipper(){
+  clipRequest++;clipMedia=null;clipDuration=0;clearClipPreview();$('#clip-editor').hidden=true;clipStatus('');syncClipper();
+}
+$('#clip-url').addEventListener('input',resetClipper);
+$('#clip-paste').addEventListener('click',()=>action(async()=>{$('#clip-url').value=(await window.turbo.paste()).trim();resetClipper();$('#clip-url').focus();}));
+$('#clip-form').addEventListener('submit',async event=>{
+  event.preventDefault();if(clipBusy||!state?.ready||!state.onboardingComplete)return;
+  resetClipper();const request=clipRequest;clipBusy=true;syncClipper();clipStatus('Fetching video and formats…');
+  try{
+    const media=await window.turbo.inspect($('#clip-url').value,clipFolder||state.downloadsDir);
+    if(request!==clipRequest)return;
+    if(!Number.isFinite(media.duration)||media.duration<0.1)throw Error('This source does not report a usable video duration.');
+    if(!media.formats.some(format=>format.kind==='video'))throw Error('This link has no available video.');
+    const formats=media.formats.filter(format=>format.clipCapable&&(format.kind==='audio'||format.sound==='with'||format.sound==='without'))
+      .sort((a,b)=>(b.kind==='video')-(a.kind==='video')||b.height-a.height||(b.sound==='with')-(a.sound==='with'));
+    clipMedia=media;clipDuration=Math.floor(media.duration*1000);
+    $('#clip-title').textContent=media.title;$('#clip-platform').textContent=media.platform;$('#clip-duration').textContent=clipTimestamp(clipDuration);
+    $('#clip-start').value=clipTimestamp(0);$('#clip-end').value=clipTimestamp(Math.min(clipDuration,30000));
+    for(const id of ['clip-start-marker','clip-end-marker'])$('#'+id).max=String(clipDuration);
+    $('#clip-format').replaceChildren(...formats.map(format=>{
+      const option=element('option',null,`${format.quality} · ${format.extension.toUpperCase()} · ${format.kind==='audio'?'Audio':format.sound==='with'?'With sound':'Silent video'}`);
+      option.value=format.id;return option;
+    }));
+    $('#clip-editor').hidden=false;$('#clip-poster').hidden=true;$('#clip-poster-status').hidden=false;
+    clipStatus(formats.length?'':'This source offers no formats compatible with section downloads.',!formats.length);
+    if(media.thumbnail)void window.turbo.retryPreview({id:media.id}).then(result=>{
+      if(clipMedia!==media||!result.preview||!/^data:image\//.test(result.preview))return;
+      $('#clip-poster').src=result.preview;$('#clip-poster').hidden=false;$('#clip-poster-status').hidden=true;
+    }).catch(()=>{});
+  }catch(error){if(request===clipRequest)clipStatus(error.message,true);}
+  finally{clipBusy=false;syncClipper();}
+});
+for(const side of ['start','end']){
+  const marker=$(`#clip-${side}-marker`),field=$(`#clip-${side}`);
+  marker.addEventListener('input',()=>{
+    const other=parseClipTimestamp($(`#clip-${side==='start'?'end':'start'}`).value);
+    let value=Number(marker.value);
+    if(Number.isFinite(other))value=side==='start'?Math.min(value,other-100):Math.max(value,other+100);
+    field.value=clipTimestamp(Math.max(0,Math.min(clipDuration,value)));clearClipPreview();syncClipper();
+  });
+  field.addEventListener('input',()=>{clearClipPreview();syncClipper();});
+}
+for(const id of ['clip-mode','clip-format'])$('#'+id).addEventListener('change',()=>{clearClipPreview();syncClipper();});
+$('#clip-destination').addEventListener('click',()=>action(async()=>{
+  const result=await window.turbo.chooseFolder({directory:clipFolder||state.downloadsDir,makeDefault:false});
+  if(result.changed){clipFolder=result.directory;syncClipper();}
+}));
+$('#clip-play').addEventListener('click',async()=>{
+  const clip=clipSelection(),media=clipMedia,formatId=$('#clip-format').value;
+  if(!clip||!formatId||clipPreviewBusy)return;
+  clearClipPreview();clipPreviewBusy=true;syncClipper();clipStatus('Loading up to six seconds from the start marker…');
+  try{
+    const result=await window.turbo.clipPreview({mediaId:media.id,formatId,clip});
+    if(media!==clipMedia||formatId!==$('#clip-format').value||JSON.stringify(clip)!==JSON.stringify(clipSelection()))return;
+    clipPreviewStart=result.startMs;clipPreviewUrl=URL.createObjectURL(new Blob([result.bytes],{type:'video/mp4'}));
+    const player=$('#clip-player');player.src=clipPreviewUrl;player.hidden=false;$('#clip-position').hidden=false;
+    clipStatus('Preview starts at '+clipTimestamp(clipPreviewStart)+'.');
+  }catch{if(media===clipMedia)clipStatus('Playback is unavailable for this source. You can still select a range using the timeline or timestamps.',true);}
+  finally{clipPreviewBusy=false;syncClipper();}
+});
+$('#clip-player').addEventListener('timeupdate',()=>{
+  $('#clip-position').textContent='Video position · '+clipTimestamp(clipPreviewStart+Math.round($('#clip-player').currentTime*1000));
+});
+$('#clip-player').addEventListener('error',()=>{clearClipPreview();clipStatus('Playback is unavailable. You can still use the timeline and timestamps.',true);});
+$('#clip-download').addEventListener('click',async()=>{
+  const clip=clipSelection(),formatId=$('#clip-format').value;
+  if(!clip||!formatId||clipSubmitting||!state?.ready)return;
+  const selection={clip,formatId,mediaId:clipMedia.id,directory:clipFolder||state.downloadsDir};
+  clipSubmitting=true;syncClipper();
+  try{
+    for(let attempt=0;attempt<3;attempt++){
+      try{await window.turbo.download(selection);view('activity');clipStatus('Clip added to downloads.');break;}
+      catch(error){
+        const nameConflict=error.code==='OUTPUT_NAME_CONFLICT';
+        if(!nameConflict&&error.code!=='DUPLICATE_MEDIA')throw error;
+        if(!await confirmDuplicate(error.duplicates||[],{nameConflict}))break;
+        selection[nameConflict?'allowOutputCollision':'allowDuplicate']=true;
+      }
+    }
+  }catch(error){clipStatus(error.message,true);}
+  finally{clipSubmitting=false;syncClipper();}
+});
 $('#choose-folder').addEventListener('click',()=>action(()=>window.turbo.chooseFolder()));document.querySelectorAll('[data-project]').forEach(b=>b.addEventListener('click',()=>action(()=>window.turbo.project(b.dataset.project))));$('#clear-history').addEventListener('click',()=>action(()=>window.turbo.clearHistory()));
 const privacy=element('article','settings-card stack');privacy.append(element('h2',null,'Avoid saving the same video twice'),element('p',null,'Source IDs, file hashes and small video signatures stay on this PC. Clearing Activity keeps this memory. Resetting it does not delete media.'),button('Reset duplicate memory',async()=>{await window.turbo.clearDuplicateMemory();for(const c of Object.values(composers))if(c.media){c.media.duplicates=[];c.selectionNote();}notify('Duplicate memory reset. Your files are unchanged.');}));$('#view-settings').append(privacy);
 const playlistState={preview:null,selected:new Set(),directory:null,busy:false};
@@ -183,7 +339,8 @@ function renderJobs(){
   $('#mini-activity').hidden=!active.length;$('#mini-activity').replaceChildren();
   if(active.length){const first=active.find(j=>j.id===state.activeId)||active[0];const span=document.createElement('span');span.textContent=`${{queued:'Queued',refreshing:'Checking source',processing:'Finishing',paused:'Paused',interrupted:'Interrupted',duplicate:'Needs a choice'}[first.status]||`${Math.round(first.progress||0)}%`} · ${first.title}`;const b=document.createElement('button');b.className='quiet';b.textContent=`View activity (${active.length})`;b.addEventListener('click',()=>view('activity'));$('#mini-activity').append(span,b);}
   for(const job of jobs){const card=document.createElement('article');card.className='job-card';card.dataset.jobId=job.id;card.dataset.status=job.status;
-    const heading=document.createElement('div');heading.className='job-heading';const copy=document.createElement('div');const title=document.createElement('h2');title.textContent=job.title;const meta=document.createElement('span');meta.className='job-meta';meta.textContent=`${job.formatLabel} · ${new Date(job.createdAt).toLocaleString()}`;copy.append(title,meta);
+    const heading=document.createElement('div');heading.className='job-heading';const copy=document.createElement('div');const title=document.createElement('h2');title.textContent=job.title;const meta=document.createElement('span');meta.className='job-meta';meta.textContent=`${job.formatLabel} · ${new Date(job.completedAt||job.createdAt).toLocaleString()}`;copy.append(title,meta);
+    if(job.clip)copy.append(element('p','job-meta',`Clip · ${clipTimestamp(job.clip.startMs)}–${clipTimestamp(job.clip.endMs)} · ${clipTimestamp(job.clip.endMs-job.clip.startMs)} selected · ${job.clip.mode==='accurate'?'Accurate Trim':'Fast Trim'} · ${job.platform||''}${job.outputBytes?' · '+sizes(job.outputBytes):''}`));
     const tag=document.createElement('span');tag.className=`tag ${job.status}`;tag.textContent=job.status==='duplicate'?'Needs a choice':job.status==='skipped'?'Kept existing':job.status;heading.append(copy,tag);card.append(heading);
     if(['queued','refreshing','downloading','processing','paused','interrupted'].includes(job.status)){const line=document.createElement('div');line.className='progress-label';const phase=document.createElement('strong');phase.textContent={queued:'Waiting to start',refreshing:'Checking source…',downloading:'Downloading',processing:'Finishing your file…',paused:'Paused',interrupted:'Ready to resume'}[job.status];const percent=document.createElement('span');percent.textContent=['downloading','paused','interrupted'].includes(job.status)?`${Math.round(job.progress||0)}%`:job.status==='processing'?'Almost ready':'';line.append(phase,percent);card.append(line);const progress=document.createElement('progress');progress.max=100;if(!['refreshing','processing','queued'].includes(job.status))progress.value=job.progress||0;progress.setAttribute('aria-label',`${job.title} download progress`);card.append(progress);}
     const metrics=document.createElement('dl');metrics.className='transfer-stats';
@@ -266,7 +423,7 @@ function update(value){const wasSettingUp=state&&(state.initializing||state.main
   $('#setup-retry').hidden=!!(state.initializing||state.maintenance||state.bootError);
   setupPanel.hidden=!settingUp;
   if(state.initializing)message('');else if(state.maintenance)message(state.toolStatus||'Updating download tools…');else if(!state.ready)message(state.bootError||state.engineUpdateWarning||'Open Settings to retry setup.',true);else if(wasSettingUp)message('');
-  renderJobs();renderDrafts();renderWelcome();renderPlaylistGroups();renderToolUpdates();renderEngineNotice();renderYouTube();playlistSelection();$('#playlist-folder').textContent=playlistState.directory||state.downloadsDir||'';$('#playlist-fetch').disabled=playlistState.busy||!state.ready||!state.onboardingComplete;
+  renderJobs();renderDrafts();renderWelcome();renderPlaylistGroups();renderToolUpdates();renderEngineNotice();renderYouTube();playlistSelection();syncClipper();$('#playlist-folder').textContent=playlistState.directory||state.downloadsDir||'';$('#playlist-fetch').disabled=playlistState.busy||!state.ready||!state.onboardingComplete;
 }
 window.turbo.subscribe(update);window.turbo.state().then(update).catch(error=>message(error.message,true));
 document.addEventListener('keydown',event=>{if($('#welcome').open||$('#guide-dialog').open)return;if(event.ctrlKey&&event.key.toLowerCase()==='l'){event.preventDefault();view(workflow);const input=workflow==='playlists'?$('#playlist-url'):composers[workflow].q('source-url');input.focus();input.select();}if(event.ctrlKey&&event.key.toLowerCase()==='j'){event.preventDefault();view('activity');}});
@@ -275,10 +432,32 @@ for(const [id,key,type]of [['theme','theme','value'],['download-profile','downlo
 async function updateAction(control,statusId,work){control.disabled=true;$('#'+statusId).textContent='Checking…';try{await work();}catch(error){$('#'+statusId).textContent=error.message;}finally{if(control.id!=='install-engine-update')control.disabled=false;}}
 $('#check-engine-update').addEventListener('click',event=>updateAction(event.currentTarget,'engine-update-status',async()=>{const info=await window.turbo.checkUpdates('yt-dlp');$('#engine-update-status').textContent=info.available?`yt-dlp ${info.latest} is available (current: ${info.current}).`:`No newer stable release found. Current: ${info.current}.`;$('#install-engine-update').disabled=!info.available;}));
 $('#install-engine-update').addEventListener('click',event=>updateAction(event.currentTarget,'engine-update-status',async()=>{const info=await window.turbo.installEngine();$('#engine-update-status').textContent=info.message;$('#install-engine-update').disabled=true;}));
-$('#check-app-update').addEventListener('click',event=>updateAction(event.currentTarget,'app-update-status',async()=>{const info=await window.turbo.checkUpdates('app');$('#app-update-status').textContent=info.available?`TurboSave ${info.latest} is available. Open its release page to download.`:info.message||`No newer Windows release found. Current: ${info.current}.`;$('#open-app-release').disabled=!info.available;}));
+const installAppButton=element('button','quiet','Install verified update');
+installAppButton.type='button';installAppButton.hidden=true;
+$('#open-app-release').before(installAppButton);
+installAppButton.addEventListener('click',()=>updateAction(installAppButton,'app-update-status',async()=>{
+  $('#app-update-status').textContent='Downloading and verifying the installer…';
+  const result=await window.turbo.installAppUpdate();
+  $('#app-update-status').textContent=result.cancelled?'Update cancelled.':'Verified Windows Setup opened.';
+}));
+$('#check-app-update').addEventListener('click',event=>updateAction(event.currentTarget,'app-update-status',async()=>{
+  installAppButton.hidden=true;
+  const info=await window.turbo.checkUpdates('app');
+  installAppButton.hidden=!info.verifiedInstaller;
+  $('#app-update-status').textContent=info.available?`TurboSave ${info.latest} is available. ${info.verificationMessage||(info.verifiedInstaller?'Install the verified update or open the release page.':'Open the release page to download.')}`:info.message;
+  $('#open-app-release').disabled=!info.available;
+}));
 $('#open-app-release').addEventListener('click',()=>action(()=>window.turbo.openAppRelease()));
 $('#export-diagnostics').addEventListener('click',event=>updateAction(event.currentTarget,'diagnostics-status',async()=>{const result=await window.turbo.exportDiagnostics();$('#diagnostics-status').textContent=result.saved?'Diagnostics saved on this PC.':'Export cancelled.';}));
 $('#repair-tools').addEventListener('click',event=>updateAction(event.currentTarget,'engine-update-status',async()=>{await window.turbo.repairTools();$('#engine-update-status').textContent=state.ready?'Local engines are ready.':state.engineUpdateWarning||'Repair could not finish. Check your connection.';}));
+for(const anchor of [$('#repair-tools'),$('#setup-retry')].filter(Boolean)){
+  const offlineButton=element('button','quiet','Use offline tool files');
+  offlineButton.type='button';anchor.after(offlineButton);
+  offlineButton.addEventListener('click',()=>updateAction(offlineButton,anchor.id==='repair-tools'?'engine-update-status':'setup-status',async()=>{
+    const result=await window.turbo.repairOffline();
+    $('#'+(anchor.id==='repair-tools'?'engine-update-status':'setup-status')).textContent=result.cancelled?'Offline setup cancelled.':result.ready?'Local engines are ready.':result.message||'Wait for setup to finish and retry.';
+  }));
+}
 $('#check-all-tools').addEventListener('click',event=>updateAction(event.currentTarget,'engine-update-status',async()=>{await window.turbo.checkAllTools();$('#engine-update-status').textContent='Engine checks finished. See versions below.';}));
 document.querySelectorAll('[data-summary]').forEach(b=>b.addEventListener('click',()=>{$('#history-status').value=b.dataset.summary;renderJobs();}));
 window.turbo.onNavigate?.(view);

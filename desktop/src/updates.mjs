@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import https from 'node:https';import {createHash} from 'node:crypto';import {publicTarget} from './media.mjs';
-import {readFile,writeFile} from 'node:fs/promises';import path from 'node:path';
+import {open,readFile,writeFile} from 'node:fs/promises';import path from 'node:path';
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
+import releaseTrust from '../build-resources/update-trust.json' with {type:'json'};
+import {verifyInstaller,verifyRelease} from './release-auth.mjs';
 const hosts=new Set(['api.github.com','github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','nodejs.org']);
 export const desktopRepo='The-Open-Source-Dev/TurboSave';
 const {yt,ff,node}=manifest.publishers;
@@ -50,13 +52,40 @@ export async function githubBytes(value,{limit=2_000_000,signal=AbortSignal.time
 }
 export function checksumFor(text,name){const line=String(text).split(/\r?\n/).find(line=>new RegExp(`^[a-fA-F0-9]{64}\\s+\\*?${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}$`).test(line.trim()));if(!line)throw Error('The official release has no matching SHA-256 checksum.');return line.trim().slice(0,64).toLowerCase();}
 export class UpdateService{
-  constructor({engine,appVersion,read=githubBytes}){this.engine=engine;this.appVersion=appVersion;this.read=read;this.busy=false;}
+  constructor({engine,appVersion,read=githubBytes,trust=releaseTrust}){this.engine=engine;this.appVersion=appVersion;this.read=read;this.trust=trust;this.busy=false;}
+  async signedInstaller(info){
+    if(!this.trust.keys?.length)throw Error('This build has no trusted app update key.');
+    if(!info.available)throw Error(info.message);
+    const base=`https://github.com/${desktopRepo}/releases/download/${encodeURIComponent(info.tag)}/`;
+    const [bytes,signature]=await Promise.all([
+      this.read(base+'turbosave-release.json',{limit:100_000}),
+      this.read(base+'turbosave-release.sig.json',{limit:8_000})
+    ]);
+    const release=verifyRelease(bytes,JSON.parse(signature.toString('utf8')),this.trust,{repository:desktopRepo,version:info.latest});
+    const asset=release.assets.find(item=>item.name.endsWith('-setup.exe'));
+    if(!asset)throw Error('This release has no signed installer.');
+    return {base,asset};
+  }
+  async downloadInstaller(info){
+    const {base,asset}=await this.signedInstaller(info);
+    const bytes=await this.read(base+asset.name,{limit:asset.bytes,signal:AbortSignal.timeout(900_000)});
+    verifyInstaller(bytes,asset);
+    // Recheck release validity after a potentially slow download.
+    const current=await this.signedInstaller(info);
+    verifyInstaller(bytes,current.asset);
+    return {name:asset.name,bytes};
+  }
   async check(kind){
     if(['ffmpeg','node'].includes(kind))return this.toolRelease(kind);
     if(!['app','yt-dlp'].includes(kind))throw Error('Unknown update type.');
     if(kind==='app'){
       const releases=JSON.parse((await this.read(`https://api.github.com/repos/${desktopRepo}/releases?per_page=30`)).toString('utf8'));
-      return desktopRelease(releases,this.appVersion);
+      const info=desktopRelease(releases,this.appVersion);
+      if(info.available&&this.trust.keys?.length){
+        try{await this.signedInstaller(info);info.verifiedInstaller=true;}
+        catch{info.verificationMessage='A verified installer is unavailable. You can still open the release page.';}
+      }
+      return info;
     }
     const repo='yt-dlp/yt-dlp';
     const release=JSON.parse((await this.read(`https://api.github.com/repos/${repo}/releases/latest`)).toString('utf8'));
@@ -106,7 +135,7 @@ export class UpdateService{
       return {installed:true,message:`Verified ${kind} ${info.latest} is ready.`};
     }finally{this.busy=false;this.engine.maintenance=false;this.engine.toolStatus=null;this.refreshChecks();this.engine.changed();void this.engine.pump();}
   }
-  async repair(){
+  async repair({offlineDirectory}={}){
     if(this.repairing||this.engine.initializing||this.engine.closing||!this.engine.versions)return;
     const engine=this.engine;
     if(this.busy)throw Error('A tool update is already running.');
@@ -118,12 +147,13 @@ export class UpdateService{
       for(const [kind,record] of setupTools){
         if(!missingVersion(engine.versions[kind])&&!(kind==='ffmpeg'&&missingVersion(engine.versions.ffprobe)))continue;
         current=kind;
-        engine.toolStatus=`Downloading and verifying ${kind} ${record.version}…`;
+        engine.toolStatus=`${offlineDirectory?'Reading':'Downloading'} and verifying ${kind} ${record.version}…`;
         engine.changed();
         const label=`${kind} ${record.version}`;
         let lastUpdate=0;
-        const bytes=await this.read(record.url,{
-          limit:kind==='yt-dlp'?80_000_000:300_000_000,
+        const limit=kind==='yt-dlp'?80_000_000:300_000_000;
+        const bytes=offlineDirectory?await readOfflineTool(offlineDirectory,record,limit):await this.read(record.url,{
+          limit,
           signal:AbortSignal.timeout(900_000),
           onProgress(received,total){
             if(Date.now()-lastUpdate<1_000)return;
@@ -145,7 +175,9 @@ export class UpdateService{
       engine.ready=!engine.closing;
       engine.engineUpdateWarning=null;
     }catch{
-      engine.engineUpdateWarning=`Setup could not finish for ${current||'the download tools'}. Check your connection and choose Retry setup.`;
+      engine.engineUpdateWarning=offlineDirectory
+        ?`Offline setup could not verify or install ${current}. Check that the folder contains the original publisher file for the version in the Windows build guide.`
+        :`Setup could not finish for ${current||'the download tools'}. Check your connection and choose Retry setup.`;
     }finally{
       this.repairing=this.busy=engine.maintenance=false;
       engine.toolStatus=null;
@@ -173,4 +205,22 @@ export class UpdateService{
       await this.engine.installDownloader(bytes,info.latest,expected);return {...info,installed:true,message:`Verified yt-dlp ${info.latest} is ready.`};
     }finally{this.busy=false;this.engine.maintenance=false;this.refreshChecks();this.engine.changed();void this.engine.pump();}
   }
+}
+
+async function readOfflineTool(directory,record,limit){
+  const name=path.posix.basename(new URL(record.url).pathname);
+  const file=await open(path.join(directory,name),'r');
+  try{
+    const stat=await file.stat();
+    if(!stat.isFile()||stat.size<1||stat.size>limit)throw Error('Invalid offline tool file.');
+    const bytes=Buffer.alloc(stat.size);
+    let offset=0;
+    while(offset<bytes.length){
+      const {bytesRead}=await file.read(bytes,offset,bytes.length-offset,offset);
+      if(!bytesRead)throw Error('The offline tool file ended early.');
+      offset+=bytesRead;
+    }
+    if(createHash('sha256').update(bytes).digest('hex')!==record.sha256)throw Error('Offline tool checksum mismatch.');
+    return bytes;
+  }finally{await file.close();}
 }

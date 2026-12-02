@@ -8,13 +8,14 @@ For a compatible exportable certificate, enter its path and password only in you
 
 ```powershell
 $env:CSC_LINK = Read-Host 'Path to your signing certificate file'
+$env:TURBOSAVE_SIGNER_THUMBPRINT = Read-Host 'Expected signing certificate thumbprint'
 $certificatePassword = Read-Host 'Certificate password' -AsSecureString
 $env:CSC_KEY_PASSWORD = [System.Net.NetworkCredential]::new('', $certificatePassword).Password
 try {
     node scripts/build-signed.mjs
 }
 finally {
-    Remove-Item Env:CSC_LINK, Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:CSC_LINK, Env:CSC_KEY_PASSWORD, Env:TURBOSAVE_SIGNER_THUMBPRINT -ErrorAction SilentlyContinue
     $certificatePassword = $null
 }
 ```
@@ -25,7 +26,7 @@ Reference: https://www.electron.build/code-signing-win and https://learn.microso
 
 ## Authenticated desktop release metadata
 
-This is separate from Authenticode. `build-resources/update-trust.json` deliberately contains no fake/default signing key. The current desktop checker only discovers a matching Windows release on the fixed TurboSave GitHub repository and opens its release page in a browser; it never downloads or executes an installer. Signed metadata remains available for a future authenticated binary delivery flow. Engine repair continues to use official publishers' HTTPS endpoints and checksums.
+This is separate from Authenticode. Pin a maintainer public key in `build-resources/update-trust.json` to enable verified installation in a packaged installed copy. TurboSave requests native confirmation and verifies the signed release, installer size and SHA-256 before opening Windows Setup. The release page remains available for manual updates and portable copies.
 
 1. In a private terminal, set `TURBOSAVE_RELEASE_KEY_DIRECTORY` to a **new directory outside the repository**, and `TURBOSAVE_RELEASE_KEY_ID` to a public identifier such as `desktop-2026`. Run `npm run release:keygen`. On Windows the script restricts the directory ACL to your user and SYSTEM before writing a private key.
 2. Securely back up `release-private.pem`. Never commit, upload or paste it. Copy only the public JSON record from `public-key.json` into the `keys` array of `build-resources/update-trust.json`. Review and rebuild. The public key must reach users in a trusted installer before it can authenticate later releases.
@@ -33,4 +34,14 @@ This is separate from Authenticode. `build-resources/update-trust.json` delibera
 4. Publish `turbosave-release.json` and `turbosave-release.sig.json` beside the exact installer and portable assets. GitHub's asset size, SHA-256 digest and URL must match the signed records. Metadata is signed for 30 days; renew it before expiry even if no new app is released.
 5. Rotate keys by first shipping a trusted build containing both public keys. Never obtain replacement trust keys from the same unsigned update response. Keep old private keys offline or retire them after the migration window.
 
-A signed metadata file authenticates hashes; it does not itself Authenticode-sign the installer. TurboSave continues to open a verified release page and never silently executes an installer. Empty keys, missing/altered signatures, expired metadata and mismatched assets fail closed.
+A signed metadata file authenticates hashes. Authenticode independently identifies the Windows publisher.
+
+## GitHub Actions signing
+
+Create a protected GitHub environment named `windows-release` and limit it to `main`. For an exportable trusted code-signing certificate, set environment secrets `WINDOWS_CSC_LINK` (base64 PFX) and `WINDOWS_CSC_KEY_PASSWORD`. Hardware or cloud signing requires its provider-specific electron-builder settings. Set `TURBOSAVE_RELEASE_PRIVATE_KEY_PEM` as an environment secret containing the complete Ed25519 PEM file. Set environment variable `TURBOSAVE_RELEASE_KEY_ID` to its pinned public key ID.
+
+Run the CI workflow on `main` with **Build signed Windows release artifacts from main** enabled. It verifies Authenticode and timestamps on the app, installer and portable executable, then signs the release metadata. Download the resulting `windows-signed` workflow artifact for release review. The workflow leaves GitHub Releases untouched.
+
+Set the protected environment variable `TURBOSAVE_SIGNER_THUMBPRINT` to the expected certificate's 40-hex Windows thumbprint. Electron Builder requests SHA-256 Authenticode signing and an RFC 3161 timestamp. The signed build runs `scripts/verify-windows-signing.ps1` before writing `SHA256SUMS-signed.txt`.
+
+To verify artifacts, inspect `Get-AuthenticodeSignature -LiteralPath <file>` for `Valid`, the expected `SignerCertificate.Thumbprint` and a `TimeStamperCertificate`. From a Windows SDK developer prompt, run `signtool verify /pa /all /tw /v <file>` on the installer, portable executable and installed app. Accept exit code 0 and compare the final artifact hashes with the signed build's checksum file. SmartScreen reputation and Smart App Control are separate from publisher identity. New releases can still trigger Windows warnings.

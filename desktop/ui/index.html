@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>TurboSave Desktop</title><link rel="icon" href="../build-resources/icon.ico"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="theme.css"></head><body>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>TurboSave Desktop</title><link rel="icon" href="../build-resources/icon.ico"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="clipper.css"></head><body>
 <aside class="sidebar"><a class="brand" href="#"><img class="brand-icon" src="../build-resources/icon.png" alt="TurboSave logo" width="42" height="42"><span>TurboSave<small>DESKTOP</small></span></a>
 <div class="workspace">WORKSPACE</div><nav aria-label="Main navigation"><button data-view="download" class="nav active"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg> New download</button><button data-view="bulk" class="nav"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h13v13M3 8h13v13H3zM9 11v7m-3-3h6"/></svg> Batch download <b id="batch-count">0</b></button><button data-view="activity" class="nav"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM8 9h8M8 13h5M8 17h3"/></svg> Downloads <b id="queue-count">0</b></button><button data-view="settings" class="nav"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg> Settings</button></nav>
 <div class="sidebar-bottom"><div class="local-pill"><i></i> Runs on your PC</div><p>Built for your files.<br>Powered by open source.</p><span class="version">GPLv3 · <span id="version">0.7.0</span></span></div></aside>
@@ -21,6 +21,40 @@
 <div class="mini-activity" id="mini-activity" hidden></div>
 <footer>Download only what you have permission to keep. Source availability and access restrictions still apply.</footer></section>
 <section id="view-activity" class="view" hidden><div class="section-top"><p class="lead">Keep an eye on what’s downloading. Find what’s finished.</p><button id="clear-history" class="quiet">Clear finished history</button></div><div class="activity-summary" role="group" aria-label="Filter downloads"><button type="button" data-summary="all" aria-pressed="true"><span>All downloads</span><strong id="summary-all">0</strong></button><button type="button" data-summary="active" aria-pressed="false"><span>In progress</span><strong id="summary-active">0</strong></button><button type="button" data-summary="completed" aria-pressed="false"><span>Saved</span><strong id="summary-completed">0</strong></button></div><div class="history-filters"><label>Search<input id="history-search" type="search" placeholder="Title, link or filename"></label><label>Status<select id="history-status"><option value="all">All statuses</option><option value="active">Active & waiting</option><option value="paused">Paused / interrupted</option><option value="completed">Completed / kept</option><option value="failed">Failed / cancelled</option></select></label><label>Type<select id="history-kind"><option value="all">All media</option><option value="video">Video</option><option value="audio">Audio</option><option value="image">Thumbnail</option></select></label></div><div id="job-list" class="job-list"></div><div id="activity-empty" class="empty-guide"><div class="guide-icon">≋</div><h2>Nothing here yet</h2><p>Add a link to start, or try a different filter.</p></div></section>
+<section id="view-clipper" class="view" hidden>
+  <p class="lead">Save a selected range from a video.</p>
+  <form id="clip-form" class="link-card">
+    <label for="clip-url">Video link</label>
+    <div class="input-row"><input id="clip-url" type="url" required autocomplete="off" spellcheck="false"><button type="button" class="paste" id="clip-paste">Paste</button></div>
+    <div class="form-bottom"><button id="clip-fetch" class="primary" type="submit">Fetch video</button></div>
+  </form>
+  <p id="clip-status" class="message" role="status" hidden></p>
+  <article id="clip-editor" class="settings-card stack" hidden>
+    <div class="media-header">
+      <div class="media-preview"><img id="clip-poster" alt="" hidden><span id="clip-poster-status">Thumbnail unavailable</span></div>
+      <div class="media-copy"><span class="eyebrow" id="clip-platform"></span><h2 id="clip-title"></h2><p id="clip-duration"></p></div>
+    </div>
+    <video id="clip-player" controls preload="metadata" aria-label="Selected clip preview" hidden></video>
+    <p id="clip-position" role="status" hidden></p>
+    <div class="clip-timeline">
+      <div class="clip-track" aria-hidden="true"><span id="clip-selection"></span></div>
+      <label>Start marker<input id="clip-start-marker" type="range" min="0" step="1"></label>
+      <label>End marker<input id="clip-end-marker" type="range" min="0" step="1"></label>
+    </div>
+    <div class="playlist-options">
+      <label>Start time<input id="clip-start" type="text" placeholder="00:00:00" autocomplete="off"></label>
+      <label>End time<input id="clip-end" type="text" placeholder="00:00:00" autocomplete="off"></label>
+    </div>
+    <p id="clip-range-info" role="status"></p>
+    <div class="playlist-options">
+      <label>Quality and format<select id="clip-format"></select></label>
+      <label>Trim mode<select id="clip-mode"><option value="fast">Fast Trim</option><option value="accurate">Accurate Trim</option></select></label>
+    </div>
+    <p id="clip-mode-info"></p>
+    <div class="destination-picker"><div><strong>Save to</strong><span id="clip-folder"></span></div><button class="quiet" type="button" id="clip-destination">Change</button></div>
+    <div class="about-links"><button id="clip-play" type="button" class="quiet">Load preview at start</button><button id="clip-download" type="button" class="primary">Download selected clip</button></div>
+  </article>
+</section>
 <section id="view-settings" class="view" hidden><p class="lead">Simple defaults. Everything stays on this computer.</p><article class="settings-card"><div><h2>Download folder</h2><p id="settings-folder"></p></div><button id="choose-folder" class="quiet">Choose folder</button></article>
 <article class="settings-card stack"><h2>YouTube connection <small>Optional</small></h2><p>Remember your Firefox YouTube session when a public video asks you to sign in. Public downloads also work without connecting.</p><p id="youtube-status" role="status" aria-live="polite">Not connected</p><div class="about-links"><button id="youtube-connect" class="quiet">Connect YouTube</button><button id="youtube-disconnect" class="quiet" hidden>Disconnect</button></div><p>Only YouTube cookies are copied, encrypted on this Windows account, and used for YouTube links. Reconnect only when needed. YouTube may still restrict access.</p></article>
 <article class="settings-card stack"><h2>Appearance</h2><label class="setting-line">Color theme<select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Follow Windows</option></select></label><p>Clear text, visible controls and keyboard focus in both themes. Your choice stays on this PC.</p></article>

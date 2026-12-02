@@ -4,7 +4,9 @@
 
 This installer includes TurboSave and the Electron runtime with its upstream license files. It excludes the standalone yt-dlp, FFmpeg, FFprobe and Node.js executables. TurboSave retrieves these tools directly from their publishers using URLs and SHA-256 values recorded in `engines.lock.json` and the packaged manifest. Publish the exact matching TurboSave source and build instructions with the installer. Keep Electron and Chromium notices alongside the binary in the package.
 
-The review below describes the earlier bundled beta.5 package.
+The [Electron 45.0.0 release](https://github.com/electron/electron/releases/tag/v45.0.0) provides the upstream Windows runtime and archive checksums. Preserve the packaged runtime notices and the npm lockfile. [Third-party notices](THIRD_PARTY_NOTICES.md) identify what comes in the Windows package and what the app downloads separately. Offline setup uses the same three original publisher files and the same hashes as online setup. TurboSave distributes the app package. Users obtain the separate engine files from their publishers.
+
+The review below applies to the earlier bundled beta.5 package and any future decision to redistribute its engine binaries.
 
 The exact original-code source archive, lockfile and build scripts accompany this candidate. This does **not** by itself establish complete corresponding-source coverage for all bundled software.
 

@@ -24,12 +24,12 @@ Diagnostics export saves only versions, platform, readiness flags and job status
 
 ## Release authentication and boundaries
 
-Desktop update discovery requires Ed25519-signed metadata matching an embedded maintainer public key, repository, version, expiry and published asset identities. No key has been supplied: authenticated desktop update links fail closed until a key is pinned and matching metadata is published. Tool repair still uses publisher HTTPS/checksum verification, not this TurboSave signature system. It does not protect against a compromised engine publisher.
+Desktop update discovery links to the canonical GitHub release page. In-app installation additionally requires Ed25519-signed metadata matching an embedded maintainer public key, the repository, the release version and the expiry. TurboSave checks the installer size and SHA-256 before handing it to Windows Setup after native confirmation. With the current empty trust store, use the release page. Tool repair checks pinned publisher hashes during first setup. Engine updates trust the publisher's HTTPS and checksum metadata.
 
 Saved tool hashes are in the user's writable profile. They detect corruption and changed binaries, but are not an independent trust anchor against malware able to rewrite both binaries and records. ASAR integrity and hashes do not replace Windows code signing, OS permissions or antivirus. FFmpeg, yt-dlp and Node are separate processes outside the renderer sandbox. A hostile administrator or already-compromised user account is outside this application's protection boundary.
 
 Keep the app, bundled engines and Windows updated. Media parsers are third-party software; these safeguards do not guarantee that every source or file is safe. The beta is unsigned. A trusted Authenticode certificate/service and a privately provisioned release key remain maintainer setup tasks; see SIGNING.md. Clean-machine validation remains separate from local automated checks.
 
-CI includes npm advisory checks, high-confidence secret scanning and CodeQL. Dependabot checks npm/GitHub Actions weekly. Native-engine advisories require separate review. Dependency alerts and GitHub private vulnerability reporting are enabled for this public repository.
+Windows CI runs npm advisory checks, high-confidence secret scanning, and packaged checks. Review native-engine advisories separately.
 
-Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/The-Open-Source-Dev/TurboSave/security/advisories/new), not a public issue. Include app/engine versions, operation and safe error text. Use a harmless public sample if possible. Remove personal links, names, cookies, passwords and tokens from screenshots and logs. Ordinary bugs can be filed in Issues after redacting personal data.
+Follow the [repository's private reporting procedure](../SECURITY.md). Ordinary bugs can be filed in Issues after redacting personal data.

@@ -3,7 +3,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Menu,Tray,Notifi
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mkdir, writeFile, stat,readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, stat,readFile } from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {readFileSync,existsSync} from 'node:fs';
@@ -26,7 +26,7 @@ const betaSmoke=process.argv.includes('--beta-self-test');
 const youtubeSmoke=process.argv.includes('--youtube-self-test');
 const setupSmoke=process.argv.includes('--setup-self-test');
 const setupProfile=process.env.TURBOSAVE_SETUP_TEST_PROFILE;
-if(setupSmoke)app.setPath('userData',path.join(os.tmpdir(),/^turbosave-setup-test-[a-f0-9-]{36}$/i.test(setupProfile||'')?setupProfile:`turbosave-setup-test-${randomUUID()}`));
+if(setupSmoke||(ipcSmoke&&/^turbosave-setup-test-[a-f0-9-]{36}$/i.test(setupProfile||'')))app.setPath('userData',path.join(os.tmpdir(),/^turbosave-setup-test-[a-f0-9-]{36}$/i.test(setupProfile||'')?setupProfile:`turbosave-setup-test-${randomUUID()}`));
 else if(smoke||workflowTest||duplicateSmoke||ipcSmoke||detailsSmoke||reliabilitySmoke||experienceSmoke||betaSmoke||youtubeSmoke)app.setPath('userData',path.join(os.tmpdir(),`turbosave-${youtubeSmoke?'youtube-test':betaSmoke?'beta-test':experienceSmoke?'experience-test':reliabilitySmoke?'reliability-test':detailsSmoke?'details-test':ipcSmoke?'ipc-test':duplicateSmoke?'duplicate-test':smoke?'smoke':'workflow'}-${randomUUID()}`));
 if(!app.requestSingleInstanceLock())app.exit(0);
 let window,engine,updates,tray,quitting=false,bootError=null;const previousStatuses=new Map(),chosenFolders=new Set();
@@ -70,7 +70,10 @@ window.webContents.on('will-navigate',(event,url)=>{if(!isTrustedUiUrl(url,uiUrl
 window.webContents.on('will-attach-webview',event=>event.preventDefault());
 window.webContents.session.setPermissionRequestHandler((_web,_permission,callback)=>callback(false));
 window.webContents.session.setPermissionCheckHandler(()=>false);
-window.webContents.session.webRequest.onBeforeRequest((details,callback)=>{callback({cancel:!details.url.startsWith('file:')&&!details.url.startsWith('data:')});});
+window.webContents.session.webRequest.onBeforeRequest((details,callback)=>{
+  const clipBlob=details.resourceType==='media'&&details.url.startsWith('blob:');
+  callback({cancel:!details.url.startsWith('file:')&&!details.url.startsWith('data:')&&!clipBlob});
+});
 updates=new UpdateService({engine,appVersion:app.getVersion()});
 const fetchPreview=engine.loadThumbnail;engine.loadThumbnail=async(...args)=>{const result=await fetchPreview(...args);if(nativeImage.createFromDataURL(result.dataUrl).isEmpty())throw Error('The thumbnail could not be decoded.');return result;};
 function updateTray(state){
@@ -95,8 +98,9 @@ engine.on('state',state=>{if(!window?.isDestroyed())window.webContents.send('sta
   }
 });
 handle('state:get',()=>({...engine.snapshot(),version:app.getVersion(),license:'GPL-3.0-only',bootError}));
-handle('media:inspect',(value,directory)=>engine.inspect(value,{directory:directory||engine.downloadsDir}));
+handle('media:inspect',(value,directory)=>engine.inspect(value,{directory:directory||engine.downloadsDir,preview:false}));
 handle('media:preview',value=>engine.retryPreview(value));
+handle('media:clip-preview',value=>engine.clipPreview(value));
 handle('media:quick-duplicate',value=>engine.quickDuplicate(value||{}));
 handle('playlist:inspect',value=>engine.playlists.inspect(value));
 handle('playlist:start',value=>engine.playlists.start(value));
@@ -129,10 +133,20 @@ handle('download:pause',id=>engine.pause(id));
 handle('download:retry',id=>engine.retry(id));
 handle('queue:move',(id,direction)=>engine.move(id,direction));
 handle('settings:set',async value=>{const result=await engine.setSettings(value);if(value.minimizeToTray&&!tray){await engine.setSettings({minimizeToTray:false});throw Error('The Windows tray is unavailable. TurboSave will close normally.');}return result;});
-handle('updates:check',kind=>updates.check(kind));
+handle('updates:check',async kind=>{
+  const info=await updates.check(kind);
+  if(kind==='app'&&(!app.isPackaged||portable))info.verifiedInstaller=false;
+  return info;
+});
 handle('updates:install-engine',()=>updates.installDownloader());
 handle('updates:install-tool',kind=>updates.installTool(kind));
 handle('updates:repair',()=>updates.repair());
+handle('updates:repair-offline',async()=>{
+  const choice=await dialog.showOpenDialog(window,{title:'Select the folder containing the original publisher files',properties:['openDirectory']});
+  if(choice.canceled||!choice.filePaths[0])return {cancelled:true};
+  await updates.repair({offlineDirectory:choice.filePaths[0]});
+  return {ready:engine.ready,message:engine.engineUpdateWarning};
+});
 handle('updates:check-all',()=>updates.dailyCheck({force:true}));
 handle('diagnostics:export',async()=>{
   const choice=await dialog.showSaveDialog(window,{title:'Save privacy-safe diagnostics',defaultPath:'TurboSave-diagnostics.json',filters:[{name:'JSON diagnostics',extensions:['json']}]});
@@ -142,6 +156,31 @@ handle('diagnostics:export',async()=>{
 handle('updates:rollback',kind=>updates.rollback(kind));
 handle('updates:use-bundled',()=>engine.useBundledDownloader());
 handle('updates:open-release',async()=>{const info=await updates.check('app');if(!info.available)throw Error(info.message);await shell.openExternal(info.releaseUrl);});
+handle('updates:install-app',async()=>{
+  if(!app.isPackaged||portable)throw Error('Use the release page to update this copy.');
+  const info=await updates.check('app');
+  if(!info.verifiedInstaller)throw Error(info.verificationMessage||'A verified installer is unavailable.');
+  const choice=await dialog.showMessageBox(window,{type:'question',message:`Install TurboSave ${info.latest}?`,
+    detail:'TurboSave will download the installer, verify it against signed release metadata, and close to let Windows Setup run.',
+    buttons:['Cancel','Download and install'],defaultId:0,cancelId:0,noLink:true});
+  if(choice.response!==1)return {cancelled:true};
+  engine.assertIdleForUpdate();
+  engine.maintenance=true;engine.changed();
+  try{
+    const {name,bytes}=await updates.downloadInstaller(info);
+    if(quitting||engine.closing)return {cancelled:true};
+    const directory=await mkdtemp(path.join(engine.stateDir,'app-update-'));
+    const installer=path.join(directory,name);
+    await writeFile(installer,bytes,{flag:'wx',mode:0o600});
+    if(quitting||engine.closing)return {cancelled:true};
+    const error=await shell.openPath(installer);
+    if(error)throw Error('Windows could not launch the verified installer. Use the release page to install manually.');
+    app.quit();
+    return {launched:true};
+  }finally{
+    if(!quitting){engine.maintenance=false;engine.changed();void engine.pump();}
+  }
+});
 handle('duplicate:resolve',value=>engine.resolveDuplicate(value||{}));
 handle('history:clear',()=>engine.clearHistory());
 handle('duplicates:clear',async()=>{engine.library.entries=[];await engine.library.save();});
@@ -162,7 +201,7 @@ if(setupSmoke){
   const neededSetup=updates.needsSetup();
   let error=null;
   try{
-    if(neededSetup)await updates.repair();
+    if(neededSetup)await updates.repair({offlineDirectory:process.env.TURBOSAVE_SETUP_TEST_OFFLINE||undefined});
     if(!engine.ready)throw Error(engine.engineUpdateWarning||bootError||'Tools unavailable.');
     for(const name of ['yt-dlp','ffmpeg','ffprobe','node']){
       if(!engine.tool(name).startsWith(engine.stateDir+path.sep))throw Error('Expected app-managed tool: '+name);
@@ -209,8 +248,8 @@ if(ipcSmoke){
     for(const hash of ['', '#', '#download']){
       await window.webContents.executeJavaScript(`location.hash=${JSON.stringify(hash)};`);
       await new Promise(resolve=>setTimeout(resolve,100));
-      const result=await window.webContents.executeJavaScript(`(async()=>{const state=await window.turbo.state();let error;try{await window.turbo.inspect('not-a-url');}catch(e){error=e.message;}return {ready:state.ready,error};})()`);
-      if(!result.ready||result.error!=='This does not look like a complete link.')throw Error(`Renderer IPC failed at ${hash||'initial document'}: ${result.error}`);
+      const result=await window.webContents.executeJavaScript(`(async()=>{const state=await window.turbo.state();let error;try{await window.turbo.inspect('not-a-url');}catch(e){error=e.message;}return {ready:state.ready,error,isolated:typeof require==='undefined'&&typeof process==='undefined'};})()`);
+      if(!result.ready||!result.isolated||result.error!=='This does not look like a complete link.')throw Error(`Renderer IPC or isolation failed at ${hash||'initial document'}: ${result.error}`);
       report.tests.push({name:`Renderer state and media:inspect through preload at ${hash||'initial document'}`,passed:true});
     }
     report.ok=true;

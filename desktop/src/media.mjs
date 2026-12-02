@@ -66,7 +66,8 @@ export function formatsFor(info) {
   const add = (f, selector, extension, kind, sound, mode = 'original',track=null) => {
     let size=estimatedSize(f,info.duration);
     if(track){const other=estimatedSize(track,info.duration);size={filesize:size.filesize&&other.filesize?size.filesize+other.filesize:null,sizeEstimate:true};}
-    result.push({ selector, extension, kind, sound, mode,
+    const partial=item=>item.protocol==='https'&&/^https:\/\//i.test(item.url);
+    result.push({ selector, extension, kind, sound, mode,clipCapable:partial(f)&&(!track||partial(track)),
     quality: f.height ? `${Math.round(f.height)}p` : kind === 'audio' && (f.abr || f.tbr) ? `${Math.round(f.abr || f.tbr)} kbps` : 'Original',
     height: Number(f.height) || 0,width:Number(f.width)||0, fps:Number(f.fps)||null,codec: String(f.vcodec==='none'?f.acodec:f.vcodec || f.acodec || '').split('.')[0].slice(0,24),...size });
   };
@@ -80,7 +81,7 @@ export function formatsFor(info) {
   for (const f of tracks) add(f, f.format_id, f.ext, 'audio', 'with');
   const best = tracks[0] || source.find(f => video(f) && audio(f));
   if (best && best.ext !== 'mp3') result.push({ selector: best.format_id, extension: 'mp3', kind: 'audio', sound: 'with',
-    quality: '192 kbps', height: 0, codec: 'MP3', mode: 'mp3',...estimatedSize({tbr:192},info.duration||best.duration) });
+    quality: '192 kbps', height: 0, codec: 'MP3', mode: 'mp3',clipCapable:best.protocol==='https'&&/^https:\/\//i.test(best.url),...estimatedSize({tbr:192},info.duration||best.duration) });
   const preferred = [...result.filter(f => f.mode === 'merge'), ...result.filter(f => f.mode !== 'merge')];
   const seen = new Set();
   return preferred.filter(f => { const key = [f.selector,f.mode].join(':'); if (seen.has(key)) return false; seen.add(key); return true; }).slice(0,200)

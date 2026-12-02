@@ -75,6 +75,8 @@ See the [Android build instructions](android/README.md) for the APK build and lo
 
 ## Contributing
 
+[The-Open-Source-Dev](https://github.com/The-Open-Source-Dev) maintains this repository. Windows development previously used a standalone desktop repository. The current Windows source lives in [desktop/](desktop/). Individual contributions are recorded in the Git history.
+
 [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) with the platform, version, and steps to reproduce it. Remove private links and local file paths from examples. Use [private security reporting](SECURITY.md) for vulnerabilities.
 
 [Windows contribution guide](desktop/CONTRIBUTING.md) · [Android contribution guide](android/CONTRIBUTING.md) · [GPL-3.0-only license](LICENSE)

@@ -13,6 +13,7 @@ import { startPublicProxy } from './public-proxy.mjs';
 import { DuplicateLibrary,sourceKeys,frameHash } from './duplicates.mjs';
 import {ownedStage,createStage,cleanStage} from './job-stage.mjs';
 import {transferArgs,createTransfer,updateTransfer} from './transfer.mjs';
+import {clipKeys,clipRange,clipSelector,sectionArgs,verifyClipDuration} from './clip.mjs';
 import {ToolVerifier,engineNames} from './tool-verifier.mjs';
 import {windowsSystemTool,isSystemTool} from './system-tools.mjs';
 import {youtubeSource,sessionRequired} from './youtube-session.mjs';
@@ -128,7 +129,7 @@ export class LocalEngine extends EventEmitter {
   }
   async pause(id){
     const job=this.jobs.find(j=>j.id===id);if(!job||!['queued','refreshing','downloading'].includes(job.status))throw Error('Only waiting or downloading items can be paused.');
-    job.status='paused';job.speed=null;job.eta=null;job.message='Paused. Temporary parts are kept for resume.';
+    job.status='paused';job.speed=null;job.eta=null;job.message=job.clip?'Paused. Resuming starts the selected range again.':'Paused. Temporary parts are kept for resume.';
     if(this.active?.job.id===id)this.active.stoppedAt=Date.now();
     if(this.active?.job.id===id)this.kill(this.active.child);await this.save();this.changed();
   }
@@ -152,7 +153,8 @@ export class LocalEngine extends EventEmitter {
     if(stopped(job))return;
     if(format.selector!==old.selector||job.restartProcessing){await cleanStage(job);job.progress=0;job.message='The source or processing state changed. Starting this quality again.';}
     if(stopped(job)||this.closing)return;
-    job.format={...format};job.estimatedBytes=format.filesize||null;job.sourceKeys=media.keys;job.needsRefresh=false;job.restartProcessing=false;job.status='downloading';job.message=null;
+    if(job.clip){clipRange(job.clip,media.duration);clipSelector(format);}
+    job.format={...format};job.estimatedBytes=job.clip?null:format.filesize||null;job.sourceKeys=clipKeys(media.keys,job.clip);job.needsRefresh=false;job.restartProcessing=false;job.status='downloading';job.message=null;
     if(job.playlistGroup){job.title=media.title;job.formatLabel=[format.quality,format.extension.toUpperCase(),format.kind==='video'?'With sound':null].filter(Boolean).join(' · ');}
   }
   baseArgs() { return ['--ignore-config','--no-plugin-dirs','--no-cache-dir','--no-playlist','--no-warnings','--no-progress',
@@ -242,29 +244,62 @@ export class LocalEngine extends EventEmitter {
     } finally {try{await cleanStage(probe);}catch{}this.visualChecking=false;this.changed();}
   }
   enqueue(selection) {return this.createJob(selection,'queued');}
+  async clipPreview({mediaId,formatId,clip:selection}={}){
+    if(!this.ready||this.closing||this.maintenance||this.active||this.inspecting||this.visualChecking)throw Error('Wait for the current download or source check to finish.');
+    const media=this.media.get(mediaId);
+    if(!media||Date.now()-media.created>30*60_000)throw Error('Fetch this link again before previewing it.');
+    const range=clipRange(selection,media.duration);
+    const chosen=media.formats.find(format=>format.id===formatId);
+    if(!chosen)throw Error('Choose an available format.');
+    const format=media.formats.filter(item=>item.clipCapable&&item.kind==='video'&&item.sound==='with'&&item.extension==='mp4')
+      .sort((a,b)=>Math.abs(a.height-360)-Math.abs(b.height-360))[0]||chosen;
+    if(format.kind!=='video')throw Error('This source has no playable video preview.');
+    const sample={startMs:range.startMs,endMs:Math.min(range.endMs,range.startMs+6000),mode:'accurate'};
+    const selector=clipSelector(format);
+    this.visualChecking=true;
+    const probe={id:`clip-preview-${randomUUID()}`,directory:this.stateDir};
+    try{
+      const stage=await createStage(probe);
+      const input=path.join(stage,`sample.${format.extension}`);
+      await this.run(this.tool('yt-dlp'),[...this.baseArgs(),...sectionArgs(sample),'--no-part','--format',selector,
+        '--merge-output-format',format.extension,'--output',path.join(stage,'sample.%(ext)s'),'--',media.source],{timeout:75_000});
+      const preview=path.join(stage,'preview.mp4');
+      await this.run(this.tool('ffmpeg'),['-v','error','-protocol_whitelist','file,pipe','-i',input,'-map','0:v:0','-map','0:a:0?',
+        '-t','6','-vf','scale=min(640\\,iw):-2','-threads','2','-c:v','libx264','-pix_fmt','yuv420p','-preset','ultrafast',
+        '-c:a','aac','-movflags','faststart','-fs','5000000',preview],{timeout:35_000});
+      const details=await stat(preview);
+      if(details.size===0||details.size>5_000_000)throw Error('The preview is unavailable.');
+      return {bytes:await readFile(preview),startMs:sample.startMs};
+    }finally{
+      try{await cleanStage(probe);}catch{}
+      this.visualChecking=false;this.changed();void this.pump();
+    }
+  }
   addDraft(selection) {return this.createJob(selection,'draft');}
-  async outputNameConflict(media,format,directory){
-    const base=`${filename(media.title)} - ${filename(format.quality)}`;
+  async outputNameConflict(media,format,directory,clip){
+    const base=outputBasename(media.title,format.quality,clip);
     const candidate=path.join(directory,`${base}.${format.extension}`),details=await lstat(candidate).catch(()=>null);
     if(!details?.isFile()||details.isSymbolicLink())return null;
     return {path:candidate,directory,name:path.basename(candidate),kind:format.kind,size:details.size,mtimeMs:details.mtimeMs,quality:'Existing filename',reason:'name',message:'A file with the same output name already exists in this folder. It may be different media.'};
   }
-  async createJob({mediaId,formatId,allowDuplicate=false,allowOutputCollision=false,directory=this.downloadsDir},status) {
+  async createJob({mediaId,formatId,clip:selectionRange,allowDuplicate=false,allowOutputCollision=false,directory=this.downloadsDir},status) {
     if(this.closing)throw new Error('TurboSave is closing.');
     if(this.maintenance)throw Error('Wait for the engine update to finish.');
     const media=this.media.get(mediaId);
     if(!media || Date.now()-media.created>30*60_000)throw new Error('Fetch this link again for fresh formats.');
     const format=formatId==='thumbnail'&&media.thumbnail?{id:'thumbnail',extension:'jpg',kind:'image',mode:'thumbnail',quality:'Thumbnail',filesize:media.thumbnailFilesize||null,sizeEstimate:true}:media.formats.find(f=>f.id===formatId);
     if(!format)throw new Error('Choose an available format.');
+    const clip=selectionRange===undefined?null:clipRange(selectionRange,media.duration);
+    if(clip)clipSelector(format);
     await this.checkFolder(directory);
-    const keys=media.keys||sourceKeys({},media.source);
+    const keys=clipKeys(media.keys||sourceKeys({},media.source),clip);
     if(allowDuplicate!==true){const matches=await this.library.known(keys,directory,format.kind);if(matches.length){const error=new Error('This media is already saved in the selected folder.');error.code='DUPLICATE_MEDIA';error.duplicates=matches;throw error;}}
-    if(allowOutputCollision!==true){const match=await this.outputNameConflict(media,format,directory);if(match){const error=new Error('A file with the same output name already exists in the selected folder.');error.code='OUTPUT_NAME_CONFLICT';error.duplicates=[match];throw error;}}
+    if(allowOutputCollision!==true){const match=await this.outputNameConflict(media,format,directory,clip);if(match){const error=new Error('A file with the same output name already exists in the selected folder.');error.code='OUTPUT_NAME_CONFLICT';error.duplicates=[match];throw error;}}
     if(this.jobs.filter(j=>unfinished(j.status)).length>=20)throw new Error('Your batch and queue can hold 20 items. Remove an item or wait for a download to finish.');
-    if(this.jobs.some(j=>(j.sourceKeys?.some(key=>keys.includes(key))||j.source===media.source)&&j.format?.selector===format.selector&&j.format?.kind===format.kind&&j.format?.extension===format.extension&&unfinished(j.status)))throw new Error('That format is already in your batch or queue.');
+    if(this.jobs.some(j=>(j.sourceKeys?.some(key=>keys.includes(key))||(!clip&&!j.clip&&j.source===media.source))&&j.format?.selector===format.selector&&j.format?.kind===format.kind&&j.format?.extension===format.extension&&unfinished(j.status)))throw new Error('That format is already in your batch or queue.');
     const soundLabel=format.kind==='video'?{with:'With sound',without:'Without sound',unknown:'Sound not specified'}[format.sound]:null;
     const job={id:randomUUID(),source:media.source,title:media.title,platform:media.platform,format:{...format},formatLabel:[format.quality,format.extension.toUpperCase(),soundLabel].filter(Boolean).join(' · '),
-      queueOrder:this.nextOrder(),estimatedBytes:format.filesize||null,sizeEstimate:format.sizeEstimate!==false,duration:media.duration||null,directory,sourceKeys:keys,allowDuplicate:allowDuplicate===true,status,progress:0,speed:null,eta:null,elapsedMs:0,downloadedBytes:0,totalBytes:null,createdAt:Date.now(),error:null,filePath:null};
+      ...(clip?{clip,sourceDuration:media.duration}:{}),queueOrder:this.nextOrder(),estimatedBytes:clip?null:format.filesize||null,sizeEstimate:Boolean(clip)||format.sizeEstimate!==false,duration:clip?(clip.endMs-clip.startMs)/1000:media.duration||null,directory,sourceKeys:keys,allowDuplicate:allowDuplicate===true,status,progress:0,speed:null,eta:null,elapsedMs:0,downloadedBytes:0,totalBytes:null,createdAt:Date.now(),error:null,filePath:null};
     const previousJobs=this.jobs.slice();this.jobs.unshift(job);
     const live=this.jobs.filter(j=>unfinished(j.status));
     const history=this.jobs.filter(j=>!live.includes(j)).slice(0,100-live.length);
@@ -293,7 +328,12 @@ export class LocalEngine extends EventEmitter {
   async retryPreview({id,skipCurrent=false}={}){
     const item=this.media.get(id);if(!item||Date.now()-item.created>30*60_000)throw Error('Fetch this link again.');
     const candidates=item.thumbnailCandidates||[];const start=skipCurrent?(item.previewCandidate??-1)+1:0;
-    const started=Date.now();for(let index=start;index<candidates.length;index++){if(Date.now()-started>12_000)break;const image=await this.loadThumbnail(candidates[index],{signal:AbortSignal.timeout(Math.max(1,Math.min(5000,12_000-(Date.now()-started))))}).catch(()=>null);if(image){item.previewCandidate=index;item.preview=image.dataUrl;return {id,preview:image.dataUrl};}}
+    const started=Date.now();for(let index=start;index<candidates.length;index++){if(Date.now()-started>12_000)break;const image=await this.loadThumbnail(candidates[index],{signal:AbortSignal.timeout(Math.max(1,Math.min(5000,12_000-(Date.now()-started))))}).catch(()=>null);if(image){
+      item.previewCandidate=index;
+      item.preview=image.dataUrl;
+      item.thumbnailFilesize=image.mime==='image/jpeg'?image.bytes:null;
+      return {id,preview:item.preview,thumbnailFilesize:item.thumbnailFilesize};
+    }}
     return {id,preview:null};
   }
   async startBatch() {
@@ -328,7 +368,7 @@ export class LocalEngine extends EventEmitter {
     await this.library.record(match.path,{keys:job.sourceKeys||[],kind:job.format.kind,quality:match.quality}).catch(()=>{});
   }
   async pump() {
-    if(this.active||this.closing||this.maintenance)return;
+    if(this.active||this.closing||this.maintenance||this.visualChecking)return;
     if(!this.pending().length)this.playlists.feed();
     const job=this.pending()[0];if(!job)return;
     this.active={job,child:null,startedAt:Date.now()};job.status='downloading';job.speed=null;job.eta=null;this.changed();
@@ -340,15 +380,21 @@ export class LocalEngine extends EventEmitter {
       await mkdir(job.directory,{recursive:true});
       if(!job.allowDuplicate){const known=await this.library.known(job.sourceKeys||sourceKeys({},job.source),job.directory,job.format.kind);if(known.length){const action=await this.askDuplicate(job,known[0]);if(action==='cancel')return;if(action==='keep-existing'){await this.keepExisting(job,known[0]);return;}job.allowDuplicate=true;job.status='downloading';job.message=null;this.changed();}}
       const disk=await statfs(job.directory);const available=Number(disk.bavail)*Number(disk.bsize);
-      if(available<Math.max(256_000_000,(job.format.filesize||0)*2))throw new Error('Not enough free disk space in the download folder.');
+      if(available<Math.max(256_000_000,(job.estimatedBytes||0)*2))throw new Error('Not enough free disk space in the download folder.');
+      if(job.clip){
+        clipRange(job.clip,job.sourceDuration);
+        clipSelector(job.format);
+        await cleanStage(job);
+      }
       stage=await ownedStage(job)||await createStage(job);await this.save();if(stopped(job))return;
       const transfer=createTransfer(job);
-      job.message=null;job.downloadedBytes=0;job.totalBytes=null;this.changed();
+      job.message=job.clip?(job.clip.mode==='accurate'?'Downloading and re-encoding the selected range…':'Downloading the selected range…'):null;job.downloadedBytes=0;job.totalBytes=null;this.changed();
       const args=[...this.baseArgs(),...transferArgs(this.settings),'--newline','--progress','--progress-template','download:TS_PROGRESS:%(progress)j',
         '--max-filesize','10G','--continue','--part','--windows-filenames','--output',path.join(stage,'media.%(ext)s'),'--no-write-info-json','--no-keep-video','--postprocessor-args','ffmpeg:-threads 2'];
       if(job.format.mode==='thumbnail')args.push('--skip-download','--write-thumbnail','--convert-thumbnails','jpg');
       else {
-        args.push('--format',job.format.selector);
+        if(job.clip)args.push(...sectionArgs(job.clip));
+        args.push('--format',job.clip?clipSelector(job.format):job.format.selector);
         if(job.format.mode==='merge')args.push('--merge-output-format',job.format.extension);
         if(job.format.mode==='mp3')args.push('--extract-audio','--audio-format','mp3','--audio-quality','192K');
       }
@@ -362,11 +408,12 @@ export class LocalEngine extends EventEmitter {
       const names=await readdir(stage);if(!names.includes(expected))throw new Error('No complete output file was produced. Fetch the source again or choose another format.');
       const file=path.join(stage,expected);const details=await stat(file);if(!details.isFile()||!details.size)throw new Error('The source produced an empty file.');
       if(job.format.kind!=='image'){
-        const probe=JSON.parse(await this.run(this.tool('ffprobe'),['-v','error','-protocol_whitelist','file,pipe','-show_entries','stream=codec_type,codec_name:format=duration','-of','json',file],{timeout:30_000}));
+        const probe=JSON.parse(await this.run(this.tool('ffprobe'),['-v','error','-protocol_whitelist','file,pipe','-show_entries','stream=codec_type,codec_name:format=duration','-of','json',file],{timeout:30_000,onSpawn:child=>{this.active.child=child;if(stopped(job))this.kill(child);}}));
         const streams=probe.streams||[];
         if(!streams.some(s=>s.codec_type===job.format.kind))throw new Error('The downloaded file does not contain the requested media type.');
         if(job.format.sound==='with'&&job.format.kind==='video'&&!streams.some(s=>s.codec_type==='audio'))throw new Error('The source did not deliver its promised audio track.');
         if(job.format.mode==='mp3'&&!streams.some(s=>s.codec_name==='mp3'))throw new Error('Audio conversion did not produce a valid MP3.');
+        if(job.clip)verifyClipDuration(Number(probe.format?.duration),job.clip);
       }
       if(stopped(job))return;
       job.message='Checking for an existing copy…';this.changed();
@@ -374,7 +421,7 @@ export class LocalEngine extends EventEmitter {
       if(stopped(job))return;
       if(scan.match&&!job.allowDuplicate){const action=await this.askDuplicate(job,scan.match);if(action==='cancel')return;if(action==='keep-existing'){await this.keepExisting(job,scan.match);return;}job.allowDuplicate=true;}
       job.status='processing';job.message=null;
-      const basename=`${job.playlistIndex?String(job.playlistIndex).padStart(4,'0')+' - ':''}${filename(job.title)} - ${filename(job.format.quality)}`;
+      const basename=`${job.playlistIndex?String(job.playlistIndex).padStart(4,'0')+' - ':''}${outputBasename(job.title,job.format.quality,job.clip)}`;
       for(let attempt=0;attempt<1000;attempt++) {
         const dest=path.join(job.directory,`${basename}${attempt?` (${attempt+1})`:''}.${job.format.extension}`);
         try {const started=Date.now();try{await link(file,dest);job.finalizeMethod='link';}catch(error){if(error.code==='EEXIST')throw error;await copyFile(file,dest,constants.COPYFILE_EXCL);job.finalizeMethod='copy';}job.finalizeMs=Date.now()-started;job.filePath=dest;break;}catch(error){if(error.code!=='EEXIST')throw error;}
@@ -383,6 +430,7 @@ export class LocalEngine extends EventEmitter {
       if(stopped(job)){await rm(job.filePath,{force:true}).catch(()=>{});job.filePath=null;return;}
       await this.library.record(job.filePath,{keys:job.sourceKeys||sourceKeys({},job.source),kind:job.format.kind,quality:job.formatLabel,sha256:scan.sha256,signature:scan.signature},()=>stopped(job)).catch(()=>{job.message='Saved. Duplicate detection could not remember this file.';});
       if(stopped(job)){await rm(job.filePath,{force:true}).catch(()=>{});job.filePath=null;return;}
+      if(job.clip)job.outputBytes=details.size;
       job.status='completed';job.progress=100;job.speed=null;job.eta=null;job.completedAt=Date.now();
       this.playlists.sync(job);
     } catch(error) {if(!stopped(job)){if(error.code==='YOUTUBE_AUTH_REQUIRED'){job.status='paused';job.needsRefresh=true;job.message=job.error=error.message;const group=this.playlists.groups.find(g=>g.id===job.playlistGroup);if(group)group.status='paused';}else if(error.retryable&&job.status==='downloading'&&stage){job.status='paused';job.message='Connection interrupted. Resume when your connection is available.';job.error=null;}else{job.status='failed';job.error=error.message;}}}
@@ -405,4 +453,9 @@ export class LocalEngine extends EventEmitter {
     while((this.active||this.children.size)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
     await this.save();await this.library.pending.catch(()=>{});
   }
+}
+
+function outputBasename(title,quality,clip){
+  const range=clip?` - Clip ${clip.startMs}ms-${clip.endMs}ms`:'';
+  return `${filename(title)}${range} - ${filename(quality)}`;
 }

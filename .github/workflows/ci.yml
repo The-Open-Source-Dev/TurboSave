@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      sign_windows:
+        description: Build signed Windows release artifacts from main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +21,7 @@ jobs:
   desktop:
     name: Windows tests and unsigned package
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: desktop
@@ -32,15 +37,67 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run security:secrets
       - run: npm audit --audit-level=high
-      # Bundled-engine integration tests self-skip on a clean checkout.
+      - name: Prepare and verify Windows integration tools
+        run: npm run tools:prepare
       - run: npm test
       - name: Install Electron for packaging only
         run: node node_modules/electron/install.js
-      # beforePack validates the tracked manifest; no downloader engines are needed.
-      - name: Check unsigned Windows directory build
-        run: npm run build:dir -- --publish never
+      - name: Build unsigned installer and portable package
+        run: npm run build
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify packaged Electron integrity configuration
+        run: node scripts/security-smoke.mjs --static-only
+      - name: Verify online and offline setup, transfer recovery and packaged IPC
+        run: |
+          $lock = Get-Content -Raw engines.lock.json | ConvertFrom-Json
+          $tools = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'TurboSave offline files')
+          Copy-Item vendor/bin/yt-dlp.exe $tools.FullName
+          Copy-Item vendor/downloads/ffmpeg.zip (Join-Path $tools.FullName ([uri]$lock.ff.url).Segments[-1])
+          Copy-Item vendor/downloads/node.zip (Join-Path $tools.FullName ([uri]$lock.node.url).Segments[-1])
+          ./scripts/test-windows-package.ps1 -IncludeInstaller -OfflineToolFolder $tools.FullName
+
+  windows-sign:
+    name: Verify and sign Windows release artifacts
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_windows && github.ref == 'refs/heads/main' && github.repository == 'The-Open-Source-Dev/TurboSave'
+    needs: desktop
+    runs-on: windows-2025
+    timeout-minutes: 30
+    environment: windows-release
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - name: Sign Windows packages
+        run: npm run build:signed
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+          TURBOSAVE_SIGNER_THUMBPRINT: ${{ vars.TURBOSAVE_SIGNER_THUMBPRINT }}
+      - name: Sign update metadata for the verified Windows packages
+        env:
+          TURBOSAVE_RELEASE_PRIVATE_KEY_PEM: ${{ secrets.TURBOSAVE_RELEASE_PRIVATE_KEY_PEM }}
+          TURBOSAVE_RELEASE_KEY_ID: ${{ vars.TURBOSAVE_RELEASE_KEY_ID }}
+          TURBOSAVE_RELEASE_REPOSITORY: ${{ github.repository }}
+        run: npm run release:sign-metadata
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-signed
+          path: |
+            desktop/release/TurboSave-Desktop-*-setup.exe
+            desktop/release/TurboSave-Desktop-*-portable.exe
+            desktop/release/turbosave-release.json
+            desktop/release/turbosave-release.sig.json
+            desktop/release/SHA256SUMS-signed.txt
+          if-no-files-found: error
 
   android:
     name: Flutter and native JVM tests
