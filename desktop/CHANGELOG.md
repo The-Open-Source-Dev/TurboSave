@@ -1,5 +1,10 @@
 # Changes
 
+## 0.8.0-beta.8
+
+- Fix FFmpeg authentication through the local HTTPS proxy so Video Clipper can save public clips.
+- Show a clearer error when Instagram returns no downloadable media.
+
 ## 0.8.0-beta.7
 
 - Add Video Clipper to choose a start and end time and save the selected segment through the normal download queue.

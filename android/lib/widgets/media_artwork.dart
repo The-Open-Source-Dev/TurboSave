@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../services/media_policy.dart';
+import 'verified_image.dart';
 
 /// Direct files do not supply a thumbnail. Show honest local artwork without
 /// making a request to an unrelated stock-image or avatar host.
@@ -46,12 +47,10 @@ class MediaArtwork extends StatelessWidget {
       height: height,
       color: AppTheme.surfaceElevated(context),
       child: valid
-          ? Image.network(
-              thumbnailUrl,
+          ? VerifiedImage(
+              url: thumbnailUrl,
               headers: headers,
-              fit: BoxFit.cover,
-              cacheWidth: 320,
-              errorBuilder: (_, _, _) => fallback(),
+              fallback: fallback(),
             )
           : fallback(),
     );

@@ -292,6 +292,7 @@ class VideoParserService {
         duration: payload['duration'] == null
             ? ''
             : '${payload['duration']} sec',
+        durationMs: _durationMilliseconds(payload['duration']),
         views: '',
         uploadDate: '',
         platform: platform,
@@ -304,6 +305,12 @@ class VideoParserService {
         error.message ?? 'Could not check this link locally.',
       );
     }
+  }
+
+  static int? _durationMilliseconds(Object? value) {
+    final duration = num.tryParse(value.toString());
+    if (duration == null || !duration.isFinite || duration < 0.1 || duration > 86400) return null;
+    return (duration * 1000).floor();
   }
 
   static bool _validMime(String value) {

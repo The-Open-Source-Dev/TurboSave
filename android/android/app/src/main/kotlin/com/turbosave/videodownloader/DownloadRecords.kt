@@ -12,6 +12,8 @@ internal class DownloadRecords(
 
     @Synchronized fun contains(id: Long): Boolean = id in owned
 
+    @Synchronized fun ids(): Set<Long> = owned.toSet()
+
     @Synchronized fun add(id: Long) {
         owned.add(id)
         // A concurrent save may not contain this ID until enqueue returns to Dart.

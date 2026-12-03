@@ -2,6 +2,8 @@ import http from 'node:http';
 import net from 'node:net';
 import {randomBytes} from 'node:crypto';
 
+const authChallenge = 'Basic realm="TurboSave"';
+
 // yt-dlp's own redirects and extractor subrequests also pass this DNS-pinned gate.
 // This loopback-only proxy is private to the unprivileged service.
 export async function startPublicProxy(validateUrl) {
@@ -10,7 +12,7 @@ export async function startPublicProxy(validateUrl) {
   const server = http.createServer(async (request, response) => {
     // Extractors occasionally use HTTP. Validate/pin those addresses too.
     try {
-      if(request.headers['proxy-authorization']!==authorization){response.writeHead(407,{'Proxy-Authenticate':'Basic realm="TurboSave"'});response.end();return;}
+      if(request.headers['proxy-authorization']!==authorization){response.writeHead(407,{'Proxy-Authenticate':authChallenge});response.end();return;}
       const source = new URL(request.url);
       if (source.protocol !== 'http:' || source.port || source.username || source.password || !['GET', 'HEAD'].includes(request.method)) throw new Error();
       const target = await validateUrl(`https://${source.host}${source.pathname}${source.search}`);
@@ -30,7 +32,11 @@ export async function startPublicProxy(validateUrl) {
   server.on('connection', socket => { sockets.add(socket);socket.on('error',()=>socket.destroy()); socket.on('close', () => sockets.delete(socket)); });
   server.on('connect', async (request, client, head) => {
     try {
-      if(request.headers['proxy-authorization']!==authorization){client.end('HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\n\r\n');return;}
+      if(request.headers['proxy-authorization']!==authorization){
+        // FFmpeg waits for a Basic challenge before sending its proxy credentials.
+        client.end(`HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: ${authChallenge}\r\nConnection: close\r\n\r\n`);
+        return;
+      }
       if (!/^[A-Za-z0-9.\[\]:-]+:443$/.test(request.url)) throw new Error();
       const target = await validateUrl(`https://${request.url.replace(/:443$/, '')}/`);
       const selected = target.addresses[0];

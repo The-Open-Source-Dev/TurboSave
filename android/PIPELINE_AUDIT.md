@@ -1,5 +1,7 @@
 # TurboSave app pipeline verification — 25 October 2026
 
+Historical audit of the original recovery milestone. The native project and bridge have since been reconstructed. Use [current release readiness](RELEASE_READINESS.md) for present status.
+
 **Verdict: partially verified; not ready to call a working rebuilt Android app.**
 
 The recovered Flutter UI runs. The APK's exact Python/yt-dlp code can extract

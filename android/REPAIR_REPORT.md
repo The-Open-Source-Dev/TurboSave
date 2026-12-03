@@ -1,5 +1,7 @@
 # Mobile source repair status — 2 November 2026
 
+Historical repair evidence. The counts and package status below apply to the dated milestones. Current source is 1.5.3+13; see [current release readiness](RELEASE_READINESS.md) and [November 27 validation](docs/reports/2026-11-27-release-validation.md).
+
 Release update — 3 November 2026: signed Restricted and Open `1.5.2+12` APKs were built after the B1–B3 and C1 repairs. Final source verification is 170 Flutter tests passed with clean analysis. Artifact hashes and package checks are in `docs/reports/2026-11-03-release-1.5.2.md`.
 
 All 13 findings in the second mobile audit have been addressed in source. The subsequent review found three additional defects (B1–B3), which are now repaired: removal of failed stale downloads, direct audio-container MIME handling, and final HTTP response handling after informational headers.

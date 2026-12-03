@@ -54,6 +54,7 @@ class PlayerActivity : Activity() {
     private var playbackControls: View? = null
     private var close: View? = null
     private var prepared = false
+    private var clipPreview: java.io.File? = null
     private var resumePosition = 0
     private var resumePlaying = true
 
@@ -100,9 +101,13 @@ class PlayerActivity : Activity() {
             return
         }
 
-        val uri = intent?.data
+        val previewName = intent.getStringExtra("clipPreview")
+        if (previewName != null && previewName.matches(Regex("clip-preview-[0-9]+\\.mp4"))) {
+            clipPreview = java.io.File(cacheDir, previewName).takeIf { it.isFile }
+        }
+        val uri = clipPreview?.let(Uri::fromFile) ?: intent?.data
         val mime = intent?.type.orEmpty()
-        if (uri?.scheme != "content" || !isViewableMime(mime)) {
+        if (uri == null || (uri.scheme != "content" && clipPreview == null) || !isViewableMime(mime)) {
             fail("This saved media cannot be opened.")
             return
         }
@@ -444,6 +449,7 @@ class PlayerActivity : Activity() {
     override fun onDestroy() {
         progressHandler.removeCallbacksAndMessages(null)
         if (::player.isInitialized) player.stopPlayback()
+        if (isFinishing) clipPreview?.delete()
         galleryBitmap?.recycle()
         galleryBitmap = null
         super.onDestroy()

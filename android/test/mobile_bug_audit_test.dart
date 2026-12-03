@@ -44,6 +44,9 @@ void main() {
         'inspect' => {'bytes': 1048576},
         'enqueue' => ++nextId,
         'query' => [],
+        'thumbnail' => base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8RUAAAAASUVORK5CYII=',
+        ),
         'extract' => jsonEncode({
           'title': 'A public sample',
           'thumbnail': 'https://example.com/thumbnail.jpg',

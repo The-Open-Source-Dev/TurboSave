@@ -268,7 +268,7 @@ class _MediaCard extends StatelessWidget {
                         Text(
                           entry.isSlideshow
                               ? '${entry.tasks.length} images'
-                              : '${entry.first.format.label}  •  ${entry.first.format.estimatedSize}',
+                              : '${entry.first.format.label}  •  ${entry.first.totalBytes}${entry.first.clip == null ? '' : '\n${entry.first.clip!.label}'}',
                           style: TextStyle(
                             color: AppTheme.textMut(context),
                             fontSize: 11,

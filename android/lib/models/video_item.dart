@@ -28,6 +28,7 @@ class VideoItem {
   final List<FormatOption> formats;
   final String? customPlatformName;
   final String? domain;
+  final int? durationMs;
 
   const VideoItem({
     required this.id,
@@ -43,6 +44,7 @@ class VideoItem {
     required this.formats,
     this.customPlatformName,
     this.domain,
+    this.durationMs,
   });
 
   String get platformName {

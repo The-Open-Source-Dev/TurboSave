@@ -39,7 +39,9 @@ internal fun combinedParts(video: PartState?, audio: PartState?): Map<String, An
 internal class AdaptiveTransfers(private val context: Context, private val downloads: DownloadManager) {
     private val prefs = context.getSharedPreferences("adaptive_transfers_v1", Context.MODE_PRIVATE)
     private val resolver = context.contentResolver
-    private val lock = Any()
+    // Activity and foreground relay can both finish a transfer.
+    private val lock get() = sharedLock
+    companion object { private val sharedLock = Any() }
 
     fun get(id: Long): JSONObject? = synchronized(lock) { read(id) }
     private fun read(id: Long): JSONObject? = prefs.getString(id.toString(), null)?.let { JSONObject(it) }
@@ -185,6 +187,7 @@ internal class AdaptiveTransfers(private val context: Context, private val downl
         var count = 0
         var lastTime = -1L
         while (true) {
+            check(!Thread.currentThread().isInterrupted) { "Merge was interrupted. Retry this download." }
             buffer.clear()
             val size = extractor.readSampleData(buffer, 0)
             if (size < 0) break

@@ -1,5 +1,7 @@
 # TurboSave 1.4.1 source recovery
 
+Historical recovery record from October 25, 2026. The native project and bridge have since been reconstructed. Use [current release readiness](RELEASE_READINESS.md) for the present source version and remaining checks.
+
 Recovered on 25 October 2026 into this separate folder. The original APK and the
 Cloudflare website were not edited. Nothing was uploaded or published.
 

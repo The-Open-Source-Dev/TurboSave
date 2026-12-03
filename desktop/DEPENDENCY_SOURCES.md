@@ -1,6 +1,6 @@
 # Dependency source and redistribution review
 
-## Windows beta.7
+## Windows beta.8
 
 This installer includes TurboSave and the Electron runtime with its upstream license files. It excludes the standalone yt-dlp, FFmpeg, FFprobe and Node.js executables. TurboSave retrieves these tools directly from their publishers using URLs and SHA-256 values recorded in `engines.lock.json` and the packaged manifest. Publish the exact matching TurboSave source and build instructions with the installer. Keep Electron and Chromium notices alongside the binary in the package.
 

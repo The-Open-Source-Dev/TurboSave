@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/download_task.dart';
 import '../models/format_option.dart';
 import '../models/video_item.dart';
+import '../models/video_clip.dart';
 import '../services/android_download_service.dart';
 import '../services/media_policy.dart';
 import '../services/saved_preferences.dart';
@@ -288,6 +289,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     'collectionId': task.collectionId,
     'collectionIndex': task.collectionIndex,
     'collectionCount': task.collectionCount,
+    if (task.clip != null) 'clip': task.clip!.toJson(),
     'size': task.totalBytes,
     'progress': task.progress,
     'status': task.status.name,
@@ -312,6 +314,10 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   DownloadTask _taskFromJson(Map<String, dynamic> json) {
     final uri = MediaPolicy.validate(json['sourceUrl'] as String);
+    final clip = VideoClip.fromJson(json['clip']);
+    if (json.containsKey('clip') && clip == null) {
+      throw const FormatException('The saved clip range is invalid.');
+    }
     final format = FormatOption(
       id: json['formatId'] as String? ?? 'original',
       label: json['formatLabel'] as String? ?? 'Original ${json['ext']}',
@@ -364,6 +370,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       collectionId: json['collectionId'] as String?,
       collectionIndex: (json['collectionIndex'] as num?)?.toInt(),
       collectionCount: (json['collectionCount'] as num?)?.toInt(),
+      clip: clip,
     );
   }
 
@@ -397,6 +404,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> startDownloads(
     List<FormatOption> requested, {
     required bool rightsConfirmed,
+    VideoClip? clip,
   }) async {
     await ready;
     if (_starting) return false;
@@ -414,9 +422,16 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       _notify();
       return false;
     }
+    if (clip != null &&
+        (!clip.isValid || clip.endMs > (currentVideo.durationMs ?? 0) ||
+         selected.length != 1 || !supportsRangeFormat(selected.single))) {
+      _errorMessage = 'Choose a valid range and an MP4 format with audio.';
+      _notify();
+      return false;
+    }
     if (_activeTasks.any(
       (task) =>
-          task.status == TaskStatus.failed &&
+          (clip == null ? task.status == TaskStatus.failed && task.clip == null : clip.sameAs(task.clip)) &&
           task.video.sourceUrl == currentVideo.sourceUrl &&
           selected.any((format) => format.id == task.format.id),
     )) {
@@ -453,6 +468,10 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
         video = fresh;
       }
       for (final format in formats) {
+        if (clip != null &&
+            (!supportsRangeFormat(format) || clip.endMs > (video.durationMs ?? 0))) {
+          throw const FormatException('This source changed. Fetch it again and choose a new clip range.');
+        }
         MediaPolicy.validate(format.downloadUrl!);
         final mediaUri = Uri.tryParse(format.downloadUrl!);
         if (mediaUri?.scheme != 'https' ||
@@ -508,6 +527,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
           collectionId: collectionId,
           collectionIndex: collectionId == null ? null : index + 1,
           collectionCount: collectionId == null ? null : formats.length,
+          clip: clip,
         );
         tasks.add(task);
         _activeTasks.insert(0, task);
@@ -529,6 +549,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
             headers: task.format.httpHeaders,
             audioUrl: task.audioUrl,
             audioHeaders: task.audioHeaders,
+            clip: task.clip,
           );
           task.nativeDownloadId = id;
           task.status = TaskStatus.queued;
@@ -812,6 +833,11 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
             )
           : task.format;
       final (freshAudioUrl, freshAudioHeaders) = _audioForFormat(format);
+      if (task.clip != null &&
+          (!supportsRangeFormat(format) ||
+           (isPage && task.clip!.endMs > (fresh.durationMs ?? 0)))) {
+        throw const FormatException('The clip format or duration changed. Fetch the link again.');
+      }
       final audioUrl = isPage ? freshAudioUrl : freshAudioUrl ?? task.audioUrl;
       final audioHeaders = isPage
           ? freshAudioHeaders
@@ -840,6 +866,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
         headers: format.httpHeaders,
         audioUrl: audioUrl,
         audioHeaders: audioHeaders,
+        clip: task.clip,
       );
       task.nativeDownloadId = newId;
       task.format = format;

@@ -94,6 +94,9 @@ export function filename(title) {
 }
 
 export function safeError(stderr, fallback = 'The source could not be downloaded. Try a different public link or format.') {
+  if (/\[instagram\][^\r\n]*instagram sent an empty media response/i.test(stderr)) {
+    return 'Instagram did not provide downloadable media for this link. Open it in your browser to check whether the post is still available.';
+  }
   if (/video unavailable|this video is not available|video has been removed|private video|video has been deleted/i.test(stderr)) return 'The source reports that this video is unavailable, private or removed. Open the video in your browser to check access.';
   if (/sign in|cookies|login|bot|403|429/i.test(stderr)) return 'The source requires sign-in or verification, or is restricting access. TurboSave cannot bypass that restriction.';
   if (/unsupported url/i.test(stderr)) return 'This link is not supported by the bundled yt-dlp version.';

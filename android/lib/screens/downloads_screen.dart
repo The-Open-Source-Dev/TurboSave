@@ -102,7 +102,7 @@ class _TaskCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${task.format.label} · $status',
+                        '${task.format.label} · $status${task.clip == null ? '' : '\n${task.clip!.label}'}',
                         style: TextStyle(
                           fontSize: 11,
                           color: AppTheme.textMut(context),

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {existsSync} from 'node:fs';
 import {mkdtemp,mkdir,writeFile,readFile,symlink,rm} from 'node:fs/promises';
 import path from 'node:path';import os from 'node:os';import http from 'node:http';
 import {ToolVerifier} from '../src/tool-verifier.mjs';
@@ -53,6 +54,27 @@ test('loopback proxy requires per-session authentication before resolving a targ
   const url=new URL(proxy.origin);
   const request=authorization=>new Promise((resolve,reject)=>{const req=http.request({host:url.hostname,port:url.port,path:'http://127.0.0.1/private',headers:authorization?{'Proxy-Authorization':authorization}:{}},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});req.on('error',reject);req.end();});
   try{assert.equal(await request(),407);assert.equal(resolutions,0);assert.equal(await request('Basic '+Buffer.from(`${url.username}:${url.password}`).toString('base64')),403);assert.equal(resolutions,1);}finally{proxy.close();}
+});
+test('verified FFmpeg answers the HTTPS proxy challenge before destination validation', {
+  skip:!existsSync(path.resolve('vendor/bin/ffmpeg.exe'))&&'Prepare pinned tools for the FFmpeg proxy check',
+},async t=>{
+  const dir=await temp(t);
+  const engine=new LocalEngine({toolsDir:path.resolve('vendor'),stateDir:dir,downloadsDir:dir});
+  const targets=[];
+  const proxy=await startPublicProxy(async target=>{
+    targets.push(target);
+    throw Error('Stop before connecting to the fixture host');
+  });
+  try{
+    await assert.rejects(engine.run(engine.tool('ffmpeg'),[
+      '-v','error','-http_proxy',proxy.origin,'-protocol_whitelist','https,tcp,tls,httpproxy',
+      '-tls_verify','1','-i','https://example.com/fixture.mp4','-f','null','-',
+    ],{timeout:10_000}));
+    assert.deepEqual(targets,['https://example.com/']);
+  }finally{
+    proxy.close();
+    await engine.close();
+  }
 });
 test('cleanup refuses a working folder replaced with a junction and preserves outside files',async t=>{
   const dir=await temp(t),outside=path.join(dir,'outside'),downloads=path.join(dir,'downloads');await mkdir(outside);await mkdir(downloads);const victim=path.join(outside,'keep.txt');await writeFile(victim,'keep');

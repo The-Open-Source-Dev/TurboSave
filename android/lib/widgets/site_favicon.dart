@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'brand_logo.dart';
+import 'verified_image.dart';
 
 /// Displays the favicon published by a platform for its own domain.
 /// Falls back to TurboSave's vector identity when the network icon is absent.
@@ -61,18 +62,11 @@ class SiteFavicon extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius * 0.68),
-        child: Image.network(
-          _faviconUrl,
+        child: VerifiedImage(
+          url: _faviconUrl,
           width: size,
           height: size,
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.high,
-          webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-            if (wasSynchronouslyLoaded || frame != null) return child;
-            return _fallback();
-          },
-          errorBuilder: (_, _, _) => _fallback(),
+          fallback: _fallback(),
         ),
       ),
     );

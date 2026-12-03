@@ -1,8 +1,28 @@
 import 'package:flutter/services.dart';
 
+import '../models/video_clip.dart';
+
 /// Android owns transfers and notifications, including while Flutter is closed.
 class AndroidDownloadService {
   static const channel = MethodChannel('turbosave/downloads');
+
+  static Future<bool> supportsClipping() async {
+    try {
+      return await channel.invokeMethod<bool>('supportsClipping') ?? false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> previewClip(
+    String url,
+    Map<String, String> headers,
+    VideoClip clip,
+  ) => channel.invokeMethod('previewClip', {
+    'url': url,
+    'headers': headers,
+    'clip': clip.toJson(),
+  });
 
   static Future<String> extract(String url) async =>
       (await channel.invokeMethod<String>('extract', {'url': url})) ??
@@ -30,6 +50,7 @@ class AndroidDownloadService {
     Map<String, String> headers = const {},
     String? audioUrl,
     Map<String, String> audioHeaders = const {},
+    VideoClip? clip,
   }) async => (await channel.invokeMethod<int>('enqueue', {
     'url': url,
     'name': name,
@@ -39,6 +60,7 @@ class AndroidDownloadService {
     'headers': headers,
     'audioUrl': audioUrl,
     'audioHeaders': audioHeaders,
+    if (clip != null) 'clip': clip.toJson(),
   }))!;
 
   static Future<List<Map<String, dynamic>>> query(List<int> ids) async =>

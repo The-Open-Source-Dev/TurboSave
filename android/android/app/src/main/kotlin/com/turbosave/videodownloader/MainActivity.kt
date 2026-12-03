@@ -52,6 +52,8 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "turbosave/downloads").setMethodCallHandler { call, result ->
             if (call.method == "supportsAdaptive") {
                 result.success(Build.VERSION.SDK_INT >= 29)
+            } else if (call.method == "supportsClipping") {
+                result.success(Build.VERSION.SDK_INT >= 29)
             } else if (call.method == "enqueue" && Build.VERSION.SDK_INT <= 28 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                 if (permissionRequest != null) { result.error("BUSY", "Finish the storage permission request first.", null) }
                 else { permissionRequest = Pair(call, result); requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 6104) }
@@ -72,7 +74,11 @@ class MainActivity : FlutterActivity() {
             }
         }
         receiveShare(intent)
-        try { workers.execute { adaptive.resumePending() } } catch (_: java.util.concurrent.RejectedExecutionException) { }
+        try { workers.execute {
+            try { stopLegacyTransfers() } catch (_: Exception) { }
+            try { DownloadRelayService.restore(applicationContext).forEach { if (!records.contains(it)) records.add(it) } } catch (_: Exception) { }
+            adaptive.resumePending()
+        } } catch (_: java.util.concurrent.RejectedExecutionException) { }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receiveShare(intent) }
@@ -102,7 +108,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun dispatch(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("extract", "inspect", "enqueue", "query", "cancel", "reconcile", "open", "share", "openGallery")) { result.notImplemented(); return }
+        if (call.method !in setOf("extract", "inspect", "thumbnail", "previewClip", "enqueue", "query", "cancel", "reconcile", "open", "share", "openGallery")) { result.notImplemented(); return }
         val budget = NetworkBudget()
         try {
             workers.execute {
@@ -110,6 +116,8 @@ class MainActivity : FlutterActivity() {
                     val answer: Any? = when (call.method) {
                         "extract" -> extract(call.argument<String>("url") ?: "", budget)
                         "inspect" -> inspect(call.argument<String>("url") ?: "", emptyMap(), budget)
+                        "thumbnail" -> thumbnail(call, budget)
+                        "previewClip" -> { previewClip(call, budget); null }
                         "enqueue" -> enqueue(call, budget)
                         "query" -> queryDownloadSnapshots((call.argument<List<Number>>("ids") ?: emptyList()).map { it.toLong() }, ::snapshot)
                         "cancel" -> { cancel((call.argument<Number>("id") ?: error("Missing download ID")).toLong()); null }
@@ -128,6 +136,45 @@ class MainActivity : FlutterActivity() {
                 }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) { result.error("BUSY", "Wait for the current source check to finish.", null) }
+    }
+
+    private val previewRunning = java.util.concurrent.atomic.AtomicBoolean()
+
+    private fun previewClip(call: MethodCall, budget: NetworkBudget) {
+        require(Build.VERSION.SDK_INT >= 29) { "Clip playback requires Android 10 or newer." }
+        val url = call.argument<String>("url") ?: error("Choose a video format.")
+        val range = requireNotNull(call.argument<Map<*, *>>("clip")) { "Choose a range first." }
+        val clip = parseClip(range)
+        require(clip.mode == "fast" && clip.endMs - clip.startMs <= 6000) { "Choose a short preview range." }
+        val headers = cleanHeaders(call.argument<Map<*, *>>("headers") ?: emptyMap<Any, Any>(), budget)
+        check(previewRunning.compareAndSet(false, true)) { "A clip preview is loading." }
+        try {
+            val file = java.io.File.createTempFile("clip-preview-", ".mp4", cacheDir)
+            try {
+                writeVideoClip(file, url, rules, headers, clip, budget) { check(!isDestroyed) { "Preview closed." } }
+                require(file.length() in 1..12_000_000) { "The preview is too large." }
+                runOnUiThread {
+                    if (isDestroyed) file.delete()
+                    else startActivity(Intent(this, PlayerActivity::class.java).apply {
+                        type = "video/mp4"
+                        putExtra("clipPreview", file.name)
+                    })
+                }
+            } catch (error: Exception) {
+                file.delete()
+                throw error
+            }
+        } finally {
+            previewRunning.set(false)
+        }
+    }
+
+    private fun parseClip(range: Map<*, *>): VideoClip {
+        val mode = range["mode"] as? String ?: error("Choose a trim mode.")
+        val start = range["startMs"]
+        val end = range["endMs"]
+        require((start is Int || start is Long) && (end is Int || end is Long)) { "Invalid clip timestamps." }
+        return VideoClip((start as Number).toLong(), (end as Number).toLong(), mode)
     }
 
     private fun extract(value: String, budget: NetworkBudget): String {
@@ -184,6 +231,12 @@ class MainActivity : FlutterActivity() {
         val headers = cleanHeaders(call.argument<Map<*, *>>("headers") ?: emptyMap<Any, Any>(), budget)
         val metadata = inspect(value, headers, budget)
         val audioUrl = call.argument<String>("audioUrl")?.takeIf { it.isNotBlank() }
+        val clip = call.argument<Map<*, *>>("clip")?.let { range ->
+            require(Build.VERSION.SDK_INT >= 29 && ext == "mp4" && metadata["mime"] == "video/mp4" && audioUrl == null) {
+                "Clipping requires a single MP4 video with sound on Android 10 or newer."
+            }
+            parseClip(range)
+        }
         if (audioUrl != null) {
             require(Build.VERSION.SDK_INT >= 29) { "Adaptive downloads require Android 10 or newer." }
             require(ext == "mp4") { "Adaptive downloads require MP4 video." }
@@ -195,9 +248,12 @@ class MainActivity : FlutterActivity() {
             require(audioMetadata["mime"] in setOf("audio/mp4", "audio/x-m4a", "audio/m4a", "video/mp4")) { "The audio source must be M4A media." }
         }
         val title = (call.argument<String>("name") ?: "TurboSave media").replace(Regex("[\\p{Cntrl}/\\\\:*?\"<>|]"), "_").trim().trim('.').take(85).ifBlank { "TurboSave media" }
-        val name = "$title-${UUID.randomUUID().toString().take(8)}.$ext"
-        val request = DownloadManager.Request(Uri.parse(metadata["url"].toString()))
-            .setTitle(title).setDescription("TurboSave · ${ext.uppercase()}")
+        val rangeName = clip?.let { "-clip-${it.startMs}ms-${it.endMs}ms" }.orEmpty()
+        val name = "$title$rangeName-${UUID.randomUUID().toString().take(8)}.$ext"
+        val wifiOnly = call.argument<Boolean>("wifiOnly") == true
+        val relay = DownloadRelayService.register(applicationContext, value, headers, wifiOnly, clip = clip)
+        val request = DownloadManager.Request(relay)
+            .setTitle(title).setDescription(if (clip == null) "TurboSave · ${ext.uppercase()}" else "TurboSave · Video clip")
             .setMimeType(metadata["mime"].toString())
             .apply { if (audioUrl == null) setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "TurboSave/$name")
                 else setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, "adaptive-$name") }
@@ -205,15 +261,21 @@ class MainActivity : FlutterActivity() {
             .setAllowedOverMetered(call.argument<Boolean>("wifiOnly") != true)
             .setAllowedOverRoaming(false)
         if (call.argument<Boolean>("wifiOnly") == true) request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
-        headers.forEach { (key, value) -> request.addRequestHeader(key, value) }
         budget.check()
         val id = downloads.enqueue(request)
-        records.add(id)
+        try {
+            DownloadRelayService.attach(applicationContext, relay, id)
+            records.add(id)
+        } catch (failure: Exception) {
+            downloads.remove(id)
+            throw failure
+        }
         if (audioMetadata != null) {
             var audioId: Long? = null
             try {
                 adaptive.start(id, name)
-                val audioRequest = DownloadManager.Request(Uri.parse(audioMetadata["url"].toString()))
+                val audioRelay = DownloadRelayService.register(applicationContext, audioUrl!!, audioHeaders, wifiOnly, primary = false)
+                val audioRequest = DownloadManager.Request(audioRelay)
                     .setTitle(title).setDescription("TurboSave · audio part")
                     .setMimeType(audioMetadata["mime"].toString())
                     .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "adaptive-$id.m4a")
@@ -221,8 +283,8 @@ class MainActivity : FlutterActivity() {
                     .setAllowedOverMetered(call.argument<Boolean>("wifiOnly") != true)
                     .setAllowedOverRoaming(false)
                 if (call.argument<Boolean>("wifiOnly") == true) audioRequest.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
-                audioHeaders.forEach { (key, value) -> audioRequest.addRequestHeader(key, value) }
                 audioId = downloads.enqueue(audioRequest)
+                DownloadRelayService.attach(applicationContext, audioRelay, audioId)
                 adaptive.add(id, audioId, name)
             } catch (failure: Exception) {
                 downloads.remove(id)
@@ -235,8 +297,27 @@ class MainActivity : FlutterActivity() {
         return id
     }
 
+    private fun thumbnail(call: MethodCall, budget: NetworkBudget): ByteArray {
+        val headers = cleanHeaders(call.argument<Map<*, *>>("headers") ?: emptyMap<Any, Any>(), budget)
+        return followPublicHttp(call.argument<String>("url") ?: "", rules, headers, budget).use { response ->
+            require(response.status == 200 && response.headers["content-type"].orEmpty().substringBefore(';').lowercase() in
+                setOf("image/jpeg", "image/png", "image/webp", "image/gif")) { "Preview is unavailable." }
+            val bytes = response.body.readPrefix(2_000_001)
+            require(bytes.size <= 2_000_000) { "Preview is too large." }
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0 &&
+                bounds.outWidth.toLong() * bounds.outHeight <= 16_000_000) { "Preview dimensions are too large." }
+            bytes
+        }
+    }
+
     private fun snapshot(id: Long): Map<String, Any?> {
         if (!records.contains(id)) return mapOf("id" to id, "status" to "unknown")
+        if (id.toString() in saved.getStringSet("legacy_interrupted", emptySet())!!) {
+            return mapOf("id" to id, "status" to "failed", "uri" to null,
+                "error" to "A connection security update stopped this unfinished download. Retry to use the secure connection.")
+        }
         if (adaptive.get(id) != null) return adaptive.query(id)
         downloads.query(DownloadManager.Query().setFilterById(id)).use { cursor ->
             if (!cursor.moveToFirst()) return mapOf("id" to id, "status" to "failed", "error" to "This Android download record was removed.")
@@ -255,6 +336,28 @@ class MainActivity : FlutterActivity() {
             }
             return mapOf("id" to id, "status" to state, "bytes" to bytes, "total" to total, "uri" to if (readable) uri.toString() else null,
                 "error" to when { status == DownloadManager.STATUS_SUCCESSFUL && !readable -> "The saved file is missing or is not a media file."; state == "failed" -> "Android could not complete this download (code $reason)."; state == "paused" -> "Waiting for a permitted network or Android to resume."; else -> null })
+        }
+    }
+
+    private fun stopLegacyTransfers() {
+        val interrupted = saved.getStringSet("legacy_interrupted", emptySet())!!.toMutableSet()
+        for (id in records.ids()) {
+            val targets = listOfNotNull(id, adaptive.get(id)?.optLong("audio")?.takeIf { it > 0 })
+            val unsafe = downloads.query(DownloadManager.Query().setFilterById(*targets.toLongArray())).use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    val uri = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)).orEmpty()
+                    if (status !in setOf(DownloadManager.STATUS_SUCCESSFUL, DownloadManager.STATUS_FAILED) &&
+                        !uri.startsWith("http://127.0.0.1:")) found = true
+                }
+                found
+            }
+            if (unsafe) {
+                interrupted.add(id.toString())
+                check(saved.edit().putStringSet("legacy_interrupted", interrupted).commit())
+                downloads.remove(*targets.toLongArray())
+            }
         }
     }
 

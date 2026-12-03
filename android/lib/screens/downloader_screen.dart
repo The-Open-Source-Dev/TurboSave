@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../widgets/media_artwork.dart';
 import '../widgets/turbosave_logo.dart';
 import 'supported_sites_screen.dart';
+import 'video_clipper_screen.dart';
 
 class DownloaderScreen extends StatefulWidget {
   final VoidCallback onNavigateToDownloads;
@@ -280,6 +281,23 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                                 )
                         : const _FeatureGrid(key: ValueKey('features')),
                   ),
+                  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final added = await Navigator.of(context).push<bool>(
+                              MaterialPageRoute(builder: (_) => VideoClipperScreen(initialUrl: _url.text)),
+                            );
+                            if (mounted && added == true) widget.onNavigateToDownloads();
+                          },
+                          icon: const Icon(Icons.content_cut),
+                          label: const Text('Video Clipper'),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

@@ -33,6 +33,9 @@ test('subprocess environment never inherits provider keys or executable injectio
 });
 test('source errors are meaningful and never echo remote output or keys',()=>{
   assert.match(safeError('ERROR: HTTP 403 token=secret'),/verification|restricting/);
+  const instagram=safeError('ERROR: [Instagram] fixture: Instagram sent an empty media response. Use --cookies for authentication. https://example.com/?key=secret');
+  assert.match(instagram,/^Instagram did not provide downloadable media/);
+  assert.doesNotMatch(instagram,/sign-in|cookies|secret|https:/);
   assert.doesNotMatch(safeError('ERROR: remote https://x.example/?key=secret'),/secret|https:/);
 });
 test('queue deduplicates live jobs and downloads no longer require a confirmation checkbox',async()=>{

@@ -1,27 +1,40 @@
-# TurboSave Android — release preparation
+# TurboSave Android release readiness
 
-Repository: `turbosave-android`. Recovered application version: 1.4.1+9. Description: A Flutter Android interface for locally managed media downloads.
+Current source version is **1.5.4+14**, matching `pubspec.yaml` and the Android README. Android source is maintained in the `android/` folder of the combined TurboSave repository.
 
-## Current source milestone: 1.5.2+12 — 3 November 2026
+## Current source
 
-Signed Restricted and Open release APKs for `1.5.2+12` were built and verified on 3 November 2026. Both contain ARM32 and ARM64 libraries, pass signature and ZIP-alignment checks, and the exact release source passes 170 Flutter tests with clean analysis. See `docs/reports/2026-11-03-release-1.5.2.md` for paths, sizes and SHA-256 hashes.
+The native Android bridge and editable Python extractor are present. Restricted and Open editions target ARM32 and ARM64 phones. Adaptive MP4 video plus AAC audio merging requires Android 10 or newer.
 
-The native bridge/extractor have been reconstructed. All 13 findings in `SECOND_MOBILE_BUG_AUDIT.md` and the three later findings B1–B3 are now addressed in source: 166 Flutter tests, 61 native JVM tests (including the live pinned probe), 40 Python tests and 53 targeted Open-edition checks pass; whole-folder analysis is clean. Existing tests/dependencies and recovery archives are preserved. See `docs/reports/2026-11-02-b1-b3-repair.md` for the current evidence and limits, and `docs/reports/2026-11-01-remaining-audit-repairs.md` for earlier repairs.
+New transfers use DownloadManager through a private loopback relay. The relay connects to validated public IP addresses, verifies the original HTTPS hostname, and revalidates every redirect for the complete transfer. Remote source URLs and headers are encrypted with Android Keystore while waiting for a transfer. Thumbnails and favicons use the same pinned HTTPS transport through the native bridge, with byte and pixel limits.
 
-These latest fixes have been packaged into APKs but have not been installed on a phone. No AAB was built. Passing tests and package verification do not establish a bug-free app or store approval. The remaining text below records the earlier recovery milestone.
+Android 14+ runs the relay in a persisted user-initiated transfer job. Earlier Android versions use a foreground data-sync service and restore pending routes after boot. A download notification keeps the background work visible. The system can still stop work for network, memory or user actions; reopening TurboSave retries restoration. A failed transfer can be retried from Activity. Existing unfinished downloads from the earlier direct-connection implementation are stopped on upgrade and shown as failed with an explanation to retry. Completed media remains available.
 
-Before publication, test physical ARM 32/64-bit phones: installation/update, real cold/warm share intents, Android 7–9 storage permissions, background completion, process death during enqueue, notifications, Wi-Fi restrictions, file open/share, slow networks, battery and storage. Configure developer identity, support contact and public privacy-policy URL. Source blocking alone does not establish Google Play approval.
+See [the current validation report](docs/reports/2026-11-27-release-validation.md) for commands, results and unverified behavior.
 
-DownloadManager is retained by user choice. Preflight pins checked IP addresses, verifies the original HTTPS hostname, checks redirects and recognised container signatures. DownloadManager makes its own subsequent DNS/redirect decisions; Flutter fetches thumbnails. These later connections are not pinned by preflight. Container headers do not prove full-file integrity or playback.
+Video Clipper is available on Android 10 or newer for compatible direct MP4 with audio. Native trimming and queue integration are present. Verify cut points, audio sync and restart recovery on physical devices before distributing a signed APK.
 
-Interrupted starts remain visible as failed with a warning to check Android Downloads before retrying; Android may already have accepted the file. They are not automatically retried. Keep signing material and original recovery archives private and outside source control.
+## Physical-device checks still required
 
-## Historical recovery milestone
+No phone or emulator was connected for the November 27 checks. The maintainer requested PC checks and an explicit record of pending device tests.
 
-Read `RECOVERY.md` and `PIPELINE_AUDIT.md`. The Dart/assets are recovered source; the original native Android project and complete method-channel implementation are missing. Do not advertise a rebuilt Android release based on a browser preview or Dart analysis.
+- Install the newly built test APK on physical ARM32 and ARM64 devices, then test an upgrade retaining settings, history and completed media.
+- Save real single-file video and audio. Confirm duration, sound, seek and playback in another player.
+- On Android 10+, save separate MP4/AAC tracks and verify the merged file contains both streams.
+- Background the app, turn the screen off, and check completion and the foreground notification. Exercise process death, relay restart, cancellation and retry.
+- Test Wi-Fi-only downloads across Wi-Fi loss, mobile-data availability and reconnect, plus slow networks and expired source links.
+- Test storage permissions on Android 7–9, low disk space, file open/share and cold/warm share intents.
+- Verify the loopback cleartext exception on supported Android versions and confirm remote cleartext and private destinations remain blocked.
+- Test thumbnail redirects, corrupt/oversized images and thumbnail failures without blocking download selection.
 
-Before publication: reconstruct the Android project/native bridge and editable extractor source; fix the five recorded pipeline defects; verify dependency licensing and scan source/recovery evidence for credentials and private configuration; build and test signed APK/AAB on physical devices. Device background downloads, storage, open/share MIME handling and lifecycle recovery remain gates. Distribution-channel requirements require their own review.
+PC source tests and a successful APK build cannot close these checks.
 
-`_private-backups/` holds original APKs and archives and is excluded from Git. Keep recovery URI strings as historical evidence rather than replacing them with the new local folder. New work should preserve an untouched recovery baseline.
+## Publication
 
-Developer checks: `flutter pub get`, `flutter analyze --no-pub lib`, `flutter test`. The audit suite contains known failing regression cases until the mobile repair milestone. Full build steps cannot be supplied honestly until the missing native layer is rebuilt.
+APK distribution requires a newly built signed release and its exact source and hashes. Google Play additionally requires a signed AAB, developer identity, support contact, public privacy policy and store-policy review. Signing configuration and keys remain outside source control. The Open and Restricted editions need separate distribution decisions.
+
+Earlier signed `1.5.2+12` APK checks are recorded in [the November 3 report](docs/reports/2026-11-03-release-1.5.2.md). Those results describe that earlier package.
+
+## Historical records
+
+[Recovery](RECOVERY.md), [pipeline audit](PIPELINE_AUDIT.md) and [repair report](REPAIR_REPORT.md) retain their original milestone evidence. The recovered `1.4.1+9` version and missing-native-layer descriptions belong to that historical recovery stage.

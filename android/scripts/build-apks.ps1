@@ -19,7 +19,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw ('Android build failed for '+$mobileVariant) }
         $mobileBuiltApk=Join-Path $mobileProjectRoot "build\app\outputs\flutter-apk\app-$mobileVariant-release.apk"
         $mobileLabel=if ($mobileVariant -eq 'restricted') {'Restricted'} else {'Open'}
-        $mobileReleaseApk=Join-Path $mobileProjectRoot "artifacts\apks\TurboSave-$mobileLabel-1.5.3.apk"
+        $mobileReleaseApk=Join-Path $mobileProjectRoot "artifacts\apks\TurboSave-$mobileLabel-1.5.4.apk"
         Copy-Item -LiteralPath $mobileBuiltApk -Destination $mobileReleaseApk -Force
         & (Join-Path $env:ANDROID_HOME 'build-tools\36.0.0\apksigner.bat') verify --verbose $mobileReleaseApk
         if ($LASTEXITCODE -ne 0) { throw ('APK signature check failed for '+$mobileVariant) }

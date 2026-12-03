@@ -1,5 +1,6 @@
 import 'format_option.dart';
 import 'video_item.dart';
+import 'video_clip.dart';
 
 enum TaskStatus { enqueuing, queued, downloading, paused, completed, failed }
 
@@ -23,6 +24,7 @@ class DownloadTask {
   final String? collectionId;
   final int? collectionIndex;
   final int? collectionCount;
+  final VideoClip? clip;
 
   DownloadTask({
     required this.id,
@@ -44,6 +46,7 @@ class DownloadTask {
     this.collectionId,
     this.collectionIndex,
     this.collectionCount,
+    this.clip,
   });
 
   bool get isDone => status == TaskStatus.completed;
