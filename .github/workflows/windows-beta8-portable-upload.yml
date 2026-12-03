@@ -1,0 +1,52 @@
+name: Build beta.8 portable for the release draft
+
+on:
+  push:
+    branches: [release/windows-beta8-upload]
+    paths: [.github/workflows/windows-beta8-portable-upload.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b32364995e938174c6fe2c95004a2b39ff0ff802
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - name: Build the portable executable from the tagged source
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: '3'
+        run: |
+          node node_modules/electron-builder/cli.js --win portable --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/security-smoke.mjs --static-only
+      - name: Attach the verified portable executable to the draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release=gh api repos/The-Open-Source-Dev/TurboSave/releases/467496248 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$release.draft -or $release.tag_name -ne 'desktop-v0.8.0-beta.8') {
+            throw 'Expected beta.8 release draft'
+          }
+          $name='TurboSave-Desktop-0.8.0-beta.8-portable.exe'
+          $present=$release.assets | Where-Object { $_.name -eq $name -and $_.state -eq 'uploaded' }
+          if ($present) { return }
+          $file=Join-Path release $name
+          Get-FileHash -LiteralPath $file -Algorithm SHA256
+          gh release upload desktop-v0.8.0-beta.8 $file -R The-Open-Source-Dev/TurboSave
+          exit $LASTEXITCODE
