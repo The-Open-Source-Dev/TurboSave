@@ -2,7 +2,7 @@
 
 Repository description: Free, open-source Windows media downloader with quality selection, playlists and local processing.
 
-The published 0.8.0-beta.8 targets Windows 10/11 x64. Its installer and portable builds fetch standalone engines from their publishers during first setup. Historical builds and checks are recorded in `VALIDATION-0.8.md`.
+The published 0.8.0-beta.8 targets Windows 10/11 x64. Its installer and portable builds fetch standalone engines from their publishers during first setup. See the [beta.8 release audit](RELEASE_AUDIT-0.8.0-beta.8.md) for current checks and [VALIDATION-0.8.md](VALIDATION-0.8.md) for earlier builds.
 
 Required before public binary publication:
 

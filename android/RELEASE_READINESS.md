@@ -10,7 +10,7 @@ New transfers use DownloadManager through a private loopback relay. The relay co
 
 Android 14+ runs the relay in a persisted user-initiated transfer job. Earlier Android versions use a foreground data-sync service and restore pending routes after boot. A download notification keeps the background work visible. The system can still stop work for network, memory or user actions; reopening TurboSave retries restoration. A failed transfer can be retried from Activity. Existing unfinished downloads from the earlier direct-connection implementation are stopped on upgrade and shown as failed with an explanation to retry. Completed media remains available.
 
-See [the current validation report](docs/reports/2026-11-27-release-validation.md) for commands, results and unverified behavior.
+See the [1.5.4 release audit](docs/reports/2026-12-04-release-audit-1.5.4.md) for current test results. The [November 27 validation report](docs/reports/2026-11-27-release-validation.md) records checks for `1.5.3+13`.
 
 Video Clipper is available on Android 10 or newer for compatible direct MP4 with audio. Native trimming and queue integration are present. Verify cut points, audio sync and restart recovery on physical devices before distributing a signed APK.
 

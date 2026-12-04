@@ -11,14 +11,14 @@
 | Platform | Version | What’s available |
 | --- | --- | --- |
 | **Windows 10/11 x64** | `0.8.0-beta.8` | [Installer, portable app, matching source and SHA-256 checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.8) |
-| **Android** | `1.5.4+14` | [Source and build instructions](android/README.md) · [Release readiness](android/RELEASE_READINESS.md) |
+| **Android** | `1.5.4+14` | [Source ZIP and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.4-source) · [Build instructions](android/README.md) |
 
 The Windows beta is unsigned. First-time setup needs internet to download and verify the required tools. The Windows download links point to the published beta. Changes on the main branch can be newer than that build. The Android release currently offers source code only.
 
 ## What you can do
 
-- **Windows** — Choose a save folder per download, queue multiple links, or preview a public YouTube playlist and pick the videos you want. Pause and resume supported downloads. Check for possible duplicate videos before starting the full download.
-- **Android** — Share a link from another app or paste it into TurboSave. Review available formats and quality, then find your saved media in the local library.
+- **Windows** — Choose a save folder per download, queue multiple links, or preview a public YouTube playlist and pick the videos you want. Pause and resume supported downloads. Check for possible duplicate videos before starting the full download. Use Video Clipper to save a selected section.
+- **Android** — Share a link from another app or paste it into TurboSave. Review available formats and quality, then find your saved media in the local library. Video Clipper supports compatible MP4 files on Android 10 or newer.
 
 <details>
 <summary>View full-size app screenshots</summary>
@@ -35,7 +35,12 @@ These previews show example data.
 
 </details>
 
-Available formats and qualities depend on the source. Sign-in, DRM and site restrictions can affect availability. Save only media you have permission to download. [TurboSave Web](https://github.com/The-Open-Source-Dev/turbosave-web) is maintained separately.
+Available formats and qualities depend on the source. Sign-in, DRM and site restrictions can affect availability. Save only media you have permission to download. TurboSave Web is maintained separately.
+
+## Release audits
+
+- [Windows 0.8.0-beta.8](desktop/RELEASE_AUDIT-0.8.0-beta.8.md)
+- [Android 1.5.4+14](android/docs/reports/2026-12-04-release-audit-1.5.4.md)
 
 ## Build from source
 
@@ -77,7 +82,7 @@ See the [Android build instructions](android/README.md) for the APK build and lo
 
 [The-Open-Source-Dev](https://github.com/The-Open-Source-Dev) maintains this repository. Windows development previously used a standalone desktop repository. The current Windows source lives in [desktop/](desktop/). Individual contributions are recorded in the Git history.
 
-[Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) with the platform, version, and steps to reproduce it. Remove private links and local file paths from examples. Use [private security reporting](SECURITY.md) for vulnerabilities.
+[Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) with the platform, version, and steps to reproduce it. Remove private links and local file paths from examples. Follow the [security reporting instructions](SECURITY.md) for vulnerabilities.
 
 [Windows contribution guide](desktop/CONTRIBUTING.md) · [Android contribution guide](android/CONTRIBUTING.md) · [GPL-3.0-only license](LICENSE)
 

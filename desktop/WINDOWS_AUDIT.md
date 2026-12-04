@@ -1,5 +1,7 @@
 # Windows desktop audit and release validation
 
+For current checks, see the [0.8.0-beta.8 release audit](RELEASE_AUDIT-0.8.0-beta.8.md).
+
 Baseline: combined repository `The-Open-Source-Dev/TurboSave`, default branch `main`, local source based on `31579fd` with existing worktree edits. The Android tree was excluded except for checking the named contributor document for exposure. The tested Windows package version remains `0.8.0-beta.6`; these local artifacts are distinct from the published beta.6.
 
 ## Findings and repairs

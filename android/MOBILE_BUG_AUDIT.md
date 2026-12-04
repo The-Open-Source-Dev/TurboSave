@@ -2,7 +2,7 @@
 
 Date: 29 October 2026. Source version: 1.5.0+10.
 
-This is the historical audit snapshot. Current repairs and verification are recorded in `REPAIR_REPORT.md` for version 1.5.1+11.
+This is the historical audit snapshot for 1.5.0. [The repair report](REPAIR_REPORT.md) records follow-up work. See the [1.5.4 release audit](docs/reports/2026-12-04-release-audit-1.5.4.md) for the current release.
 
 Audit only: application behavior was not fixed. Added regression tests and this report. No files were deleted, no APK was installed, and nothing was pushed or deployed.
 

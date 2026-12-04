@@ -2,9 +2,9 @@
 
 Free, open-source video downloads on Windows 10/11 x64. Built with Electron, yt-dlp and FFmpeg.
 
-**Windows 0.8.0-beta.6 source:** The workspace opens while local download tools are verified. Missing or unusable tools are repaired with tested versions; first-time setup requires internet. Healthy verified tools remain in use until you choose an update. See [dependency source status](DEPENDENCY_SOURCES.md).
+The current Windows release is **0.8.0-beta.8**. Video Clipper saves selected sections of supported media. This release fixes FFmpeg proxy authentication for clips and gives a clearer message when Instagram returns no media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
 
-[Releases](https://github.com/The-Open-Source-Dev/TurboSave/releases) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Report a vulnerability privately](https://github.com/The-Open-Source-Dev/TurboSave/security/advisories/new)
+[Download beta.8](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.8) · [Changelog](CHANGELOG.md) · [Release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
 
 ## Build the Windows app
 
@@ -133,7 +133,7 @@ The smoke check runs the actual packaged portable executable with the public Ble
 
 `node scripts/details-smoke.mjs` tests fetched metadata, thumbnail rendering, size changes, checkbox removal and bulk staging through the packaged interface. It uses generated media and fixture metadata, writes `artifacts/packaged-details.json` and captures normal/compact window screenshots. It does not represent a live-platform extraction test.
 
-`node scripts/reliability-smoke.mjs` tests the packaged queue controls, history filtering, speed-limit preference, actual Windows tray behaviour and update-response handling. A generated loopback media fixture also verifies real partial-byte continuation with the bundled yt-dlp executable. Production public-URL validation is not relaxed for this test. Notification delivery by Windows and live external services remain separate checks.
+`node scripts/reliability-smoke.mjs` tests the packaged queue controls, history filtering, speed-limit preference, actual Windows tray behaviour and update-response handling. A generated loopback media fixture also verifies partial-byte continuation with the verified yt-dlp executable. Production public-URL validation is not relaxed for this test. Notification delivery by Windows and live external services remain separate checks.
 
 The packaged `--duplicate-self-test` mode uses generated, harmless local clips to test renamed content, resized encodes, different videos sharing a filename, alternate source URLs and Keep existing. It does not access a downloading API or scan your personal media folder.
 
