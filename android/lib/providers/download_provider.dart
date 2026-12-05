@@ -175,11 +175,19 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
             final record = Map<String, dynamic>.from(json as Map);
             if (entry.$2) {
               final source = Uri.tryParse(record['sourceUrl'] as String? ?? '');
-              if (source != null && (source.hasQuery || source.hasFragment)) {
-                record['sourceUrl'] = source
-                    .replace(query: '', fragment: '')
-                    .toString();
-                reconciled = true;
+              if (source != null) {
+                final (savedUrl, available) = MediaPolicy.librarySourceLink(
+                  source,
+                );
+                final sourceAvailable =
+                    available && record['sourceLinkAvailable'] != false;
+                if (savedUrl != record['sourceUrl'] ||
+                    (!sourceAvailable &&
+                        record['sourceLinkAvailable'] != false)) {
+                  record['sourceUrl'] = savedUrl;
+                  if (!sourceAvailable) record['sourceLinkAvailable'] = false;
+                  reconciled = true;
+                }
               }
               if ((record['thumbnailUrl'] as String? ?? '').isNotEmpty) {
                 record['thumbnailUrl'] = '';
@@ -212,7 +220,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     if (reconciled) {
-      await _persistTasks();
+      await _saveAfterTransferChange();
     } else {
       // Startup stays responsive; later saves wait for this cleanup in order.
       _pendingSave = _reconcileNativeRecords(_retainedNativeIds(), force: true);
@@ -270,15 +278,34 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     return _pendingSave;
   }
 
+  Future<void> _saveAfterTransferChange() async {
+    try {
+      await _persistTasks();
+    } catch (error, stack) {
+      developer.log(
+        'Could not save download records.',
+        name: 'TurboSave.downloads',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+
+  Map<String, Object> _sourceToJson(DownloadTask task) {
+    final (source, available) = task.isDone
+        ? MediaPolicy.librarySourceLink(Uri.parse(task.video.sourceUrl))
+        : (task.video.sourceUrl, true);
+    return {
+      'sourceUrl': source,
+      if (!available || !task.sourceLinkAvailable) 'sourceLinkAvailable': false,
+    };
+  }
+
   Map<String, dynamic> _taskToJson(DownloadTask task) => {
     'id': task.id,
     'nativeId': task.nativeDownloadId,
     'title': task.video.title,
-    'sourceUrl': task.status == TaskStatus.completed
-        ? Uri.parse(task.video.sourceUrl)
-              .replace(query: '', fragment: '')
-              .toString()
-        : task.video.sourceUrl,
+    ..._sourceToJson(task),
     'ext': task.format.ext,
     'formatId': task.format.id,
     'formatLabel': task.format.label,
@@ -371,6 +398,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       collectionIndex: (json['collectionIndex'] as num?)?.toInt(),
       collectionCount: (json['collectionCount'] as num?)?.toInt(),
       clip: clip,
+      sourceLinkAvailable: json['sourceLinkAvailable'] != false,
     );
   }
 
@@ -447,6 +475,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     _starting = true;
     _notify();
     final tasks = <DownloadTask>[];
+    var accepted = 0;
     try {
       _errorMessage = null;
       var video = currentVideo;
@@ -535,7 +564,6 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       await _persistTasks();
       if (_disposed) return false;
       _notify();
-      var accepted = 0;
       for (final task in tasks) {
         try {
           final id = await AndroidDownloadService.enqueue(
@@ -562,31 +590,20 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
         }
         await _persistTasks();
       }
-      _updatePolling();
-      _notify();
       return accepted > 0;
     } catch (error) {
       _errorMessage = _message(error);
-      for (final task in tasks) {
+      for (final task in tasks.where(
+        (task) => task.status == TaskStatus.enqueuing,
+      )) {
         task.status = TaskStatus.failed;
         task.error = _errorMessage;
       }
-      if (tasks.isNotEmpty) {
-        try {
-          await _persistTasks();
-        } catch (saveError, stack) {
-          developer.log(
-            'Could not save the failed start.',
-            name: 'TurboSave.downloads',
-            error: saveError,
-            stackTrace: stack,
-          );
-        }
-      }
-      _notify();
-      return false;
+      if (tasks.isNotEmpty) await _saveAfterTransferChange();
+      return accepted > 0;
     } finally {
       _starting = false;
+      _updatePolling();
       _notify();
     }
   }
@@ -746,7 +763,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
             task.speed = 'Waiting for Android';
         }
       }
-      if (save) await _persistTasks();
+      if (save) await _saveAfterTransferChange();
       final after = jsonEncode(
         _activeTasks
             .map(
@@ -875,7 +892,12 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       task.status = TaskStatus.queued;
       task.error = null;
       task.progress = 0;
-      await _persistTasks();
+      try {
+        await _persistTasks();
+      } catch (error) {
+        _errorMessage = _message(error);
+        await _saveAfterTransferChange();
+      }
       try {
         if (oldId != null) await AndroidDownloadService.cancel(oldId);
       } catch (_) {
@@ -886,7 +908,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       task.status = TaskStatus.failed;
       task.error = _errorMessage;
       task.nativeDownloadId ??= oldId;
-      await _persistTasks();
+      await _saveAfterTransferChange();
     } finally {
       _retrying.remove(id);
       _updatePolling();

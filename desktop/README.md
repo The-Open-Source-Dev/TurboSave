@@ -2,9 +2,9 @@
 
 Free, open-source video downloads on Windows 10/11 x64. Built with Electron, yt-dlp and FFmpeg.
 
-The current Windows release is **0.8.0-beta.8**. Video Clipper saves selected sections of supported media. This release fixes FFmpeg proxy authentication for clips and gives a clearer message when Instagram returns no media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
+The current Windows release is **0.8.0-beta.9**. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
 
-[Download beta.8](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.8) · [Changelog](CHANGELOG.md) · [Release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
+[Download beta.9](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.9) · [Changelog](CHANGELOG.md) · [Previous release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
 
 ## Build the Windows app
 

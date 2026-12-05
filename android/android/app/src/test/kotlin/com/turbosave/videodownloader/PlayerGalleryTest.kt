@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerGalleryTest {
+    @Test fun gallerySamplingBoundsWideTallAndLargeImages() {
+        assertEquals(1, gallerySampleSize(320, 240, 1080, 2400))
+        assertEquals(16, gallerySampleSize(12000, 1200, 1080, 2400))
+        assertEquals(16, gallerySampleSize(1200, 12000, 2400, 1080))
+        assertEquals(4, gallerySampleSize(8192, 8192, 8192, 8192))
+        assertThrows(IllegalArgumentException::class.java) {
+            gallerySampleSize(-1, 100, 1080, 2400)
+        }
+    }
+
     @Test fun validatesOrderedImageItems() {
         val result = validateGalleryItems(listOf(
             mapOf("id" to 2, "uri" to "content://downloads/2", "mimeType" to "image/png"),

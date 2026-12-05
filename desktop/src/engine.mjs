@@ -227,9 +227,11 @@ export class LocalEngine extends EventEmitter {
     if(!media||Date.now()-media.created>30*60_000)throw Error('Fetch this link again before checking it.');
     if(!format||format.kind!=='video')return {supported:false,message:'Quick visual check is available for video formats only. TurboSave will still verify the completed file.'};
     if(!Number.isFinite(media.duration)||media.duration<10)return {supported:false,message:'Quick visual check needs a video at least 10 seconds long. TurboSave will still verify the completed file.'};
-    await this.checkFolder(directory);this.visualChecking=true;this.changed();
+    this.visualChecking=true;
+    this.changed();
     const probe={id:`visual-${randomUUID()}`,directory};
     try{
+      await this.checkFolder(directory);
       const stage=await createStage(probe),frames=[];
       for(const [index,part] of [.1,.3,.5,.7,.9].entries()){
         const center=Math.max(1,Math.min(media.duration-1,media.duration*part)),start=Math.max(0,center-1),end=Math.min(media.duration,start+2.5),output=path.join(stage,`sample-${index}.%(ext)s`);
@@ -241,7 +243,12 @@ export class LocalEngine extends EventEmitter {
       }
       const signature={version:1,duration:media.duration,frames},matches=await this.library.visualMatches(directory,signature);
       return {supported:true,matches,message:matches.length?'A possible visual match was found. TurboSave will verify the completed file before saving.':'No visual match was found in TurboSave’s local download memory. Full verification still runs after download.'};
-    } finally {try{await cleanStage(probe);}catch{}this.visualChecking=false;this.changed();}
+    } finally {
+      try{await cleanStage(probe);}catch{}
+      this.visualChecking=false;
+      this.changed();
+      void this.pump();
+    }
   }
   enqueue(selection) {return this.createJob(selection,'queued');}
   async clipPreview({mediaId,formatId,clip:selection}={}){

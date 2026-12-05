@@ -42,6 +42,55 @@ class MediaPolicy {
 
   static Uri validate(String value) => classify(value).$1;
 
+  // Retain public video identifiers without keeping signed URL parameters.
+  static (String, bool) librarySourceLink(Uri source) {
+    final base = source.toString().split(RegExp(r'[?#]')).first;
+    final path = source.path.replaceFirst(RegExp(r'/$'), '');
+    final host = source.host;
+    final youtube = const {
+      'youtube.com',
+      'www.youtube.com',
+      'm.youtube.com',
+      'music.youtube.com',
+    }.contains(host);
+    final facebookWatch =
+        (path == '/watch' || path == '/video.php') &&
+        const {
+          'facebook.com',
+          'www.facebook.com',
+          'm.facebook.com',
+        }.contains(host);
+    if ((youtube && path == '/watch') || facebookWatch) {
+      try {
+        final values = source.queryParametersAll['v'];
+        final id = values?.length == 1 ? values!.single : '';
+        final pattern = youtube
+            ? RegExp(r'^[\w-]{11}$')
+            : RegExp(r'^\d{1,32}$');
+        if (!pattern.hasMatch(id)) return (base, false);
+        return (
+          Uri.parse(base).replace(queryParameters: {'v': id}).toString(),
+          true,
+        );
+      } on FormatException {
+        return (base, false);
+      }
+    }
+    if ((youtube && RegExp(r'^/shorts/[\w-]{11}$').hasMatch(path)) ||
+        (host == 'youtu.be' && RegExp(r'^/[\w-]{11}$').hasMatch(path)) ||
+        (const {'instagram.com', 'www.instagram.com'}.contains(host) &&
+            RegExp(r'^/(reels?|p)/[\w-]+$').hasMatch(path)) ||
+        (const {
+              'tiktok.com',
+              'www.tiktok.com',
+              'm.tiktok.com',
+            }.contains(host) &&
+            RegExp(r'^/@[\w.]+/(video|photo)/\d+$').hasMatch(path))) {
+      return (base, true);
+    }
+    return (base, source.query.isEmpty && source.fragment.isEmpty);
+  }
+
   static (Uri, MediaLinkKind) classify(String value) {
     final uri = Uri.tryParse(value.trim());
     if (uri == null ||

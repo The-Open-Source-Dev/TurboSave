@@ -318,24 +318,25 @@ class _MediaCard extends StatelessWidget {
                         }
                       }
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
                         value: 'open',
                         child: Text('Open saved file'),
                       ),
-                      PopupMenuItem(
+                      const PopupMenuItem(
                         value: 'share',
                         child: Text('Share saved file'),
                       ),
-                      PopupMenuItem(
-                        value: 'copy',
-                        child: Text('Copy source link'),
-                      ),
-                      PopupMenuItem(
+                      if (entry.first.sourceLinkAvailable)
+                        const PopupMenuItem(
+                          value: 'copy',
+                          child: Text('Copy source link'),
+                        ),
+                      const PopupMenuItem(
                         value: 'path',
                         child: Text('Copy file location'),
                       ),
-                      PopupMenuItem(
+                      const PopupMenuItem(
                         value: 'delete',
                         child: Text('Remove library record'),
                       ),

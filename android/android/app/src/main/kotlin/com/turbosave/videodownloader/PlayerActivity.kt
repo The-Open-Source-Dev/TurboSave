@@ -22,7 +22,19 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
-import kotlin.math.max
+
+internal fun gallerySampleSize(width: Int, height: Int, screenWidth: Int, screenHeight: Int): Int {
+    require(width > 0 && height > 0) { "Invalid image dimensions." }
+    val targetWidth = screenWidth.coerceIn(1, 2048)
+    val targetHeight = screenHeight.coerceIn(1, 2048)
+    var sample = 1
+    while ((width - 1) / sample >= targetWidth || (height - 1) / sample >= targetHeight) {
+        // The largest positive power of two is enough for any normal bitmap.
+        if (sample == (1 shl 30)) break
+        sample *= 2
+    }
+    return sample
+}
 
 internal fun isPlayableMime(mime: String): Boolean =
     mime.startsWith("video/") || mime.startsWith("audio/")
@@ -61,6 +73,7 @@ class PlayerActivity : Activity() {
     private var galleryUris = arrayListOf<Uri>()
     private var galleryIndex = 0
     private var galleryGeneration = 0
+    private var galleryDecodeRunning = false
     private var galleryBitmap: Bitmap? = null
     private var galleryControls: View? = null
     private lateinit var galleryImage: ImageView
@@ -312,18 +325,28 @@ class PlayerActivity : Activity() {
     private fun showGalleryImage(index: Int) {
         if (index !in galleryUris.indices) return
         galleryIndex = index
-        val generation = ++galleryGeneration
+        galleryGeneration++
         galleryCounter.text = "${index + 1} / ${galleryUris.size}"
         galleryImage.contentDescription = "Image ${index + 1} of ${galleryUris.size}"
         previous.isEnabled = index > 0
         previous.alpha = if (previous.isEnabled) 1f else .35f
         next.isEnabled = index < galleryUris.lastIndex
         next.alpha = if (next.isEnabled) 1f else .35f
+        loadGalleryImage()
+    }
+
+    private fun loadGalleryImage() {
+        if (galleryDecodeRunning || isFinishing || isDestroyed) return
+        galleryDecodeRunning = true
+        val generation = galleryGeneration
+        val uri = galleryUris[galleryIndex]
         Thread {
-            val bitmap = decodeSampled(galleryUris[index])
+            val bitmap = decodeSampled(uri)
             runOnUiThread {
-                if (isDestroyed || generation != galleryGeneration) {
+                galleryDecodeRunning = false
+                if (isDestroyed || isFinishing || generation != galleryGeneration) {
                     bitmap?.recycle()
+                    if (generation != galleryGeneration) loadGalleryImage()
                     return@runOnUiThread
                 }
                 val old = galleryBitmap
@@ -338,10 +361,8 @@ class PlayerActivity : Activity() {
     private fun decodeSampled(uri: Uri): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val targetWidth = max(resources.displayMetrics.widthPixels, 1)
-        val targetHeight = max(resources.displayMetrics.heightPixels, 1)
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= targetWidth && bounds.outHeight / (sample * 2) >= targetHeight) sample *= 2
+        val display = resources.displayMetrics
+        val sample = gallerySampleSize(bounds.outWidth, bounds.outHeight, display.widthPixels, display.heightPixels)
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     }.getOrNull()
@@ -450,6 +471,7 @@ class PlayerActivity : Activity() {
         progressHandler.removeCallbacksAndMessages(null)
         if (::player.isInitialized) player.stopPlayback()
         if (isFinishing) clipPreview?.delete()
+        if (::galleryImage.isInitialized) galleryImage.setImageDrawable(null)
         galleryBitmap?.recycle()
         galleryBitmap = null
         super.onDestroy()

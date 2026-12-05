@@ -25,6 +25,7 @@ class DownloadTask {
   final int? collectionIndex;
   final int? collectionCount;
   final VideoClip? clip;
+  final bool sourceLinkAvailable;
 
   DownloadTask({
     required this.id,
@@ -47,6 +48,7 @@ class DownloadTask {
     this.collectionIndex,
     this.collectionCount,
     this.clip,
+    this.sourceLinkAvailable = true,
   });
 
   bool get isDone => status == TaskStatus.completed;

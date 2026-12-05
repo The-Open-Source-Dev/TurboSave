@@ -1,8 +1,8 @@
 # TurboSave Android
 
-Flutter Android app with local yt-dlp/Python extraction and Android-managed downloads. Current source version: **1.5.4+14**. Original recovery files are preserved in `_private-backups/`; current source includes repairs and a reconstructed native bridge.
+Flutter Android app with local yt-dlp/Python extraction and Android-managed downloads. Current source version: **1.5.5+15**. Original recovery files are preserved in `_private-backups/`; current source includes repairs and a reconstructed native bridge.
 
-The [Android 1.5.4 release](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.4-source) includes the source ZIP and SHA-256 checksum. Build an APK locally from the source. See the [release audit](docs/reports/2026-12-04-release-audit-1.5.4.md) and [release readiness](RELEASE_READINESS.md) for test and device status.
+The [Android 1.5.5 release](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.5) improves download tracking after a storage-write failure, restores supported public source links in Library, and limits gallery image decoding. The release includes signed Restricted and Open APKs for ARM32 and ARM64. If an older copy was signed with a different key, Android requires a fresh install of this release. See [release readiness](RELEASE_READINESS.md) for device testing.
 
 Restricted and Open editions install side by side and support ARM 32-bit and ARM 64-bit phones. Restricted blocks identified YouTube/adult sources; Open has no such domain filter. Access permissions, DRM and source availability still apply. Share a text link, review details/quality, then explicitly start downloading. Browser previews cannot verify Android extraction, sharing or background behavior.
 

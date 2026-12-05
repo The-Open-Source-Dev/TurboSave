@@ -46,3 +46,43 @@ test('closing while a resume is being persisted does not start another source re
  engine.inspect=async()=>{requests++;throw Error('Unexpected source check');};engine.save=async()=>{await save();if(!entered){entered=true;await new Promise(resolve=>release=resolve);}};
  engine.pump=pump;const running=engine.pump();while(!release)await new Promise(resolve=>setTimeout(resolve,5));const closing=engine.close();release();await running;await closing;assert.equal(requests,0);assert.equal(engine.jobs.find(j=>j.id===id).status,'interrupted');
 });
+
+test('a download queued during a quick duplicate check starts after the check ends', async () => {
+  const {engine, pump} = await fixture();
+  const scanStarted = Promise.withResolvers();
+  const finishScan = Promise.withResolvers();
+  let queueRun;
+  engine.pump = () => { queueRun = pump(); return queueRun; };
+  engine.media.get('m0').duration = 30;
+  engine.library.signature = async () => null;
+  engine.run = async (_binary, args) => {
+    if (args.includes('--download-sections')) {
+      scanStarted.resolve();
+      await finishScan.promise;
+      throw Error('Fixture duplicate check ended');
+    }
+    if (args.includes('--output')) {
+      const stage = path.dirname(args[args.indexOf('--output') + 1]);
+      await writeFile(path.join(stage, 'media.mp4'), 'fixture output');
+      return '';
+    }
+    return JSON.stringify({streams: [{codec_type: 'video'}, {codec_type: 'audio'}]});
+  };
+
+  try {
+    const selection = {mediaId: 'm0', formatId: '0'};
+    const scan = assert.rejects(engine.quickDuplicate(selection), /duplicate check ended/);
+    await scanStarted.promise;
+    const id = await engine.enqueue(selection);
+    assert.equal(engine.pending()[0]?.id, id);
+    assert.equal(engine.active, null);
+    finishScan.resolve();
+    await scan;
+    await queueRun;
+    const job = engine.jobs.find(item => item.id === id);
+    assert.equal(job.status, 'completed', job.error);
+  } finally {
+    finishScan.resolve();
+    await engine.close();
+  }
+});

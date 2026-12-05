@@ -1,5 +1,9 @@
 # Changes
 
+## 0.8.0-beta.9
+
+- Start queued downloads when Quick duplicate check finishes, including when the check fails.
+
 ## 0.8.0-beta.8
 
 - Fix FFmpeg authentication through the local HTTPS proxy so Video Clipper can save public clips.
