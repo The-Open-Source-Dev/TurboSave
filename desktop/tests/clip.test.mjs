@@ -41,8 +41,10 @@ test('clips are placed in the regular queue with range-specific duplicate and re
   assert.deepEqual(saved.jobs.find(job=>job.clip?.mode==='accurate').clip,clip(3000,5000,'accurate'));
 });
 
+// Four yt-dlp launches each unpack the Windows executable before touching the fixture.
+const clipProcessTimeout=60_000;
 test('verified engines cut original video and audio from a range-served synthetic fixture', {
-  timeout:120_000,skip:!existsSync(path.resolve('vendor/bin/yt-dlp.exe'))&&'Prepare pinned tools for actual clip extraction',
+  timeout:300_000,skip:!existsSync(path.resolve('vendor/bin/yt-dlp.exe'))&&'Prepare pinned tools for actual clip extraction',
 },async t=>{
   const dir=await mkdtemp(path.join(os.tmpdir(),'turbosave-clip-media-'));
   const engine=new LocalEngine({toolsDir:path.resolve('vendor'),stateDir:dir,downloadsDir:dir});
@@ -88,7 +90,7 @@ test('verified engines cut original video and audio from a range-served syntheti
     await promisify(execFile)(engine.tool('yt-dlp'),['--ignore-config','--no-plugin-dirs','--no-cache-dir','--proxy','',
       '--ffmpeg-location',path.dirname(engine.tool('ffmpeg')),
       '--load-info-json',info,...sectionArgs(selected).map(arg=>arg.replace(' -tls_verify 1','')),
-      '--format',clipSelector(format).replace('[protocol=https]','[protocol=http]'),'--output',target],{timeout:35_000});
+      '--format',clipSelector(format).replace('[protocol=https]','[protocol=http]'),'--output',target],{timeout:clipProcessTimeout});
     assert.ok(bytesSent-sentBefore<source.length,'A clip should transfer less than the whole fixture');
     const probe=JSON.parse(await engine.run(engine.tool('ffprobe'),['-v','error','-show_entries','stream=codec_type,start_time,duration:format=duration','-of','json',target]));
     verifyClipDuration(Number(probe.format.duration),selected);
@@ -107,7 +109,7 @@ test('verified engines cut original video and audio from a range-served syntheti
     '--ffmpeg-location',path.dirname(engine.tool('ffmpeg')),'--load-info-json',trackInfo,
     ...sectionArgs(adaptiveClip).map(arg=>arg.replace(' -tls_verify 1','')),
     '--format',clipSelector(adaptive).replaceAll('[protocol=https]','[protocol=http]'),
-    '--merge-output-format','mp4','--output',mergedOutput],{timeout:35_000});
+    '--merge-output-format','mp4','--output',mergedOutput],{timeout:clipProcessTimeout});
   const merged=JSON.parse(await engine.run(engine.tool('ffprobe'),['-v','error','-show_entries','stream=codec_type,start_time:format=duration','-of','json',mergedOutput]));
   verifyClipDuration(Number(merged.format.duration),adaptiveClip);
   assert.deepEqual(merged.streams.map(stream=>stream.codec_type),['video','audio']);

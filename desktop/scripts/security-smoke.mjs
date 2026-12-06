@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';import {spawn} from 'node:child_process'
 import {cp,mkdir,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';import {createHash} from 'node:crypto';
 import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {getCurrentFuseWire,FuseV1Options} from '@electron/fuses';
-import {NtExecutable,NtExecutableResource} from 'resedit';import {getRawHeader,extractFile} from '@electron/asar';
-const root=fileURLToPath(new URL('..',import.meta.url)),original=path.join(root,'release/win-unpacked'),exe=path.join(original,'TurboSave Desktop.exe'),checks=[];
+import {NtExecutable,NtExecutableResource} from 'resedit';import {getRawHeader,extractFile,listPackage} from '@electron/asar';
+const staticOnly=process.argv.includes('--static-only');
+const root=fileURLToPath(new URL('..',import.meta.url)),original=path.join(root,staticOnly?'release/win-unpacked':'artifacts/windows-self-test/win-unpacked'),exe=path.join(original,'TurboSave Desktop.exe'),checks=[];
 const wire=await getCurrentFuseWire(exe);
 // Fuse wire states are ASCII '0' and '1'.
 for(const [option,expected]of [[FuseV1Options.RunAsNode,48],[FuseV1Options.EnableNodeOptionsEnvironmentVariable,48],[FuseV1Options.EnableNodeCliInspectArguments,48],[FuseV1Options.EnableEmbeddedAsarIntegrityValidation,49],[FuseV1Options.OnlyLoadAppFromAsar,49]])assert.equal(wire[option],expected,'Unexpected production fuse '+option);
@@ -13,10 +14,14 @@ checks.push({name:'Production fuses disable Node/debug injection and enforce ASA
 const executableBytes=await readFile(exe),runtimeSha256=createHash('sha256').update(executableBytes).digest('hex'),executable=NtExecutable.from(executableBytes),resources=NtExecutableResource.from(executable),entry=resources.entries.find(item=>String(item.type).toUpperCase()==='INTEGRITY'&&String(item.id).toUpperCase()==='ELECTRONASAR');assert.ok(entry,'Missing integrity resource');
 const integrity=JSON.parse(Buffer.from(entry.bin).toString('utf8')),asar=path.join(original,'resources/app.asar');
 assert.equal(integrity[0].value,createHash('sha256').update(getRawHeader(asar).headerString).digest('hex'));checks.push({name:'Executable pins the matching ASAR header hash',passed:true});
-if(process.argv.includes('--static-only')){
+const packagedMetadata=JSON.parse(extractFile(asar,'package.json').toString('utf8'));
+if(staticOnly){
+  assert.equal(packagedMetadata.turbosavePackagedSelfTests,undefined,'Test opt-in must not ship');
+  assert.equal(listPackage(asar).some(file=>file.endsWith('-selftest.mjs')),false,'Test harnesses must not ship');
   for(const check of checks)console.log(check.name);
   console.log('Runtime checks are handled by the packaged Windows test.');
 }else{
+assert.equal(packagedMetadata.turbosavePackagedSelfTests,true,'Build with npm run build:self-test before running runtime checks');
 await mkdir(path.join(root,'artifacts'),{recursive:true});const dir=await mkdtemp(path.join(root,'artifacts/security-runtime-'));
 async function run(folder,report,extraEnv={}){
   console.log('Checking '+path.basename(report));

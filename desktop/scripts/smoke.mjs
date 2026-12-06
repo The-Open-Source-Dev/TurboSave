@@ -1,11 +1,11 @@
-// Launch the actual delivered portable, not an Electron development process.
+// Launch the opt-in packaged portable, using Electron's packaged runtime.
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const version=JSON.parse(await readFile(path.join(root,'package.json'),'utf8')).version;
-const exe=path.join(root,'release',`TurboSave-Desktop-${version}-portable.exe`);
+const exe=path.join(root,'artifacts','windows-self-test',`TurboSave-Desktop-${version}-portable.exe`);
 const report=path.join(root,'artifacts','packaged-smoke.json');
 await stat(exe);await mkdir(path.dirname(report),{recursive:true});
 await rm(report,{force:true}); // Exact owned report file only.
@@ -17,4 +17,4 @@ while(Date.now()<deadline){
   if(value){console.log(JSON.stringify(value,null,2));child.unref();if(!value.ok)process.exitCode=1;process.exit(process.exitCode||0);}
   await new Promise(resolve=>setTimeout(resolve,1000));
 }
-console.error('Packaged smoke timed out. Inspect the open application.');child.unref();process.exit(1);
+console.error('Packaged smoke timed out.');child.kill();process.exit(1);

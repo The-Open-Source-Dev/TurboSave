@@ -58,7 +58,7 @@ Current test builds are unsigned. Generating a build does not publish it to GitH
 
 `tools:prepare` re-extracts binaries from checksum-verified publisher archives and writes `build-resources/engines-manifest.json`. Review that manifest with lock-file changes. The packaging hook validates the manifest against the lockfile. The manifest is embedded inside integrity-checked app.asar. The build omits `vendor/`. Use `tools:prepare` for source runs and real-engine integration tests.
 
-Run `node scripts/security-smoke.mjs --static-only` to check production fuses and the executable's embedded ASAR hash. Run `pwsh -File scripts/test-windows-package.ps1` to verify the portable build with a fresh test profile, including setup, download recovery and IPC. CI adds `-IncludeInstaller` on a disposable Windows runner. The older bundled-engine tamper smoke requires a package containing those engines.
+Run `node scripts/security-smoke.mjs --static-only` after the release build to check the Electron fuses, embedded ASAR hash, and absence of self-test files. Run `npm run build:self-test` followed by `pwsh -File scripts/test-windows-package.ps1` to check portable setup, download recovery, and IPC in a fresh test profile. Add `-IncludeInstaller` to run the same checks with the separately named test installer. The older bundled-engine tamper smoke requires a package containing those engines.
 
 `npm run build:signed` fails without configured Authenticode credentials. `SIGNING.md` describes separate Ed25519 release metadata provisioning. No private signing material is included in the source or this beta.
 

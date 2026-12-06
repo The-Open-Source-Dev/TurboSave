@@ -1,4 +1,4 @@
-// Measure the delivered application's real smoke downloads in its isolated test profile.
+// Measure the installed self-test build's smoke downloads in an isolated profile.
 // This script never changes the normal user profile or download folder.
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdir,readFile,writeFile,rm,stat} from 'node:fs/promises';
@@ -6,8 +6,11 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {extractFile} from '@electron/asar';
 const root=fileURLToPath(new URL('..',import.meta.url));
-const exe=path.join(process.env.LOCALAPPDATA,'Programs','TurboSave Desktop','TurboSave Desktop.exe');
+const exe=path.join(process.env.LOCALAPPDATA,'Programs','TurboSave Desktop Self Test','TurboSave Desktop.exe');
+const metadata=JSON.parse(extractFile(path.join(path.dirname(exe),'resources','app.asar'),'package.json').toString('utf8'));
+if(metadata.turbosavePackagedSelfTests!==true)throw Error('This check requires the installed opt-in self-test build.');
 const run=await import('node:fs/promises').then(fs=>fs.mkdtemp(path.join(os.tmpdir(),'turbosave-speed-run-')));
 const reportFile=path.join(root,'artifacts','installed-speed-test.json');
 const smokeFile=path.join(run,'smoke.json'),workflowFile=path.join(run,'workflow.json');

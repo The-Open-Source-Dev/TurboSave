@@ -20,6 +20,8 @@ import {youtubeSource,sessionRequired} from './youtube-session.mjs';
 import engineManifest from '../build-resources/engines-manifest.json' with {type:'json'};
 const unfinished = status => ['draft','queued','refreshing','downloading','processing','duplicate','paused','interrupted'].includes(status);
 const stopped=job=>['cancelled','paused','interrupted'].includes(job.status);
+// A fresh Windows yt-dlp executable has to unpack its embedded Python runtime first.
+const downloaderVersionTimeout=60_000;
 export const defaultSettings={speedLimit:0,downloadProfile:'fast',theme:'system',dailyEngineChecks:true,minimizeToTray:false,notifications:false};
 
 export function processEnv() {
@@ -48,12 +50,12 @@ export class LocalEngine extends EventEmitter {
     const dir=path.join(this.stateDir,'engine-updates');await mkdir(dir,{recursive:true});const file=path.join(dir,`yt-dlp-${version}.exe`);
     try{await writeFile(file,bytes,{flag:'wx',mode:0o700});}catch(error){if(error.code!=='EEXIST')throw Error('This engine version could not be saved safely.');if(createHash('sha256').update(await readFile(file)).digest('hex')!==sha256){await rename(file,file+'.rejected-'+randomUUID());await writeFile(file,bytes,{flag:'wx',mode:0o700});}}
     this.verifier.register(file,sha256,{size:bytes.length});await this.verifier.verify(file);
-    const actual=(await this.run(file,['--ignore-config','--version'],{timeout:20_000})).trim().split(/\r?\n/)[0];if(actual!==version)throw Error('The downloaded engine reported a different version.');
+    const actual=(await this.run(file,['--ignore-config','--version'],{timeout:downloaderVersionTimeout})).trim().split(/\r?\n/)[0];if(actual!==version)throw Error('The downloaded engine reported a different version.');
     const record=path.join(this.stateDir,'engine-update.json');await writeFile(record+'.tmp',JSON.stringify({enabled:true,version,sha256}),{mode:0o600});await rename(record+'.tmp',record);
     this.ytOverride=file;this.versions['yt-dlp']=version;this.engineUpdateWarning=null;
   }
   async useBundledDownloader(){
-    this.assertIdleForUpdate();this.maintenance=true;this.changed();try{const file=path.join(this.toolsDir,'bin','yt-dlp.exe'),version=(await this.run(file,['--ignore-config','--version'],{timeout:20_000})).trim().split(/\r?\n/)[0];
+    this.assertIdleForUpdate();this.maintenance=true;this.changed();try{const file=path.join(this.toolsDir,'bin','yt-dlp.exe'),version=(await this.run(file,['--ignore-config','--version'],{timeout:downloaderVersionTimeout})).trim().split(/\r?\n/)[0];
       await writeFile(path.join(this.stateDir,'engine-update.json'),JSON.stringify({enabled:false}),{mode:0o600});this.ytOverride=null;this.versions['yt-dlp']=version;this.engineUpdateWarning=null;
     }finally{this.maintenance=false;this.changed();}
   }
@@ -76,7 +78,7 @@ export class LocalEngine extends EventEmitter {
     this.versions={};
     await Promise.all([['yt-dlp',['--ignore-config','--version']],['ffmpeg',['-version']],['ffprobe',['-version']],['node',['--version']]].map(async([name,args])=>{
       if(this.closing)return;
-      try { this.versions[name]=(await this.run(this.tool(name),args,{timeout:20_000})).trim().split('\n')[0].slice(0,120); }
+      try { this.versions[name]=(await this.run(this.tool(name),args,{timeout:name==='yt-dlp'?downloaderVersionTimeout:20_000})).trim().split('\n')[0].slice(0,120); }
       catch { this.versions[name]='Not available'; }
       this.changed();
     }));

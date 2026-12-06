@@ -48,6 +48,10 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verify packaged Electron integrity configuration
         run: node scripts/security-smoke.mjs --static-only
+      - name: Build isolated packaged self-test binaries
+        run: npm run build:self-test
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verify online and offline setup, transfer recovery and packaged IPC
         run: |
           $lock = Get-Content -Raw engines.lock.json | ConvertFrom-Json
@@ -138,7 +142,21 @@ jobs:
           echo "TURBOSAVE_BUILD_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
       - name: Run JVM tests for both Android flavors
         working-directory: android/android
-        run: bash gradlew --no-daemon --console=plain :app:testRestrictedDebugUnitTest :app:testUnrestrictedDebugUnitTest
+        shell: bash
+        run: |
+          gradle_log=$(mktemp)
+          trap 'rm -f "$gradle_log"' EXIT
+          for attempt in 1 2 3; do
+            if bash gradlew --no-daemon --console=plain :app:testRestrictedDebugUnitTest :app:testUnrestrictedDebugUnitTest 2>&1 | tee "$gradle_log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] ||
+              ! grep -Fq 'Error resolving plugin' "$gradle_log" ||
+              ! grep -Fq 'Received status code 429 from server' "$gradle_log"; then
+              exit 1
+            fi
+            sleep "$((30 * attempt))"
+          done
 
   extractor:
     name: Python extractor tests

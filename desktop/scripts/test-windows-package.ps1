@@ -1,8 +1,11 @@
-param([switch]$IncludeInstaller, [string]$OfflineToolFolder, [string]$PackageDirectory = 'release')
+param([switch]$IncludeInstaller, [string]$OfflineToolFolder, [string]$PackageDirectory = 'artifacts/windows-self-test')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
 $release = (Resolve-Path -LiteralPath $PackageDirectory).Path
+$selfTestAsar = Join-Path $release 'win-unpacked/resources/app.asar'
+node -e 'const meta=JSON.parse(require("@electron/asar").extractFile(process.argv[1],"package.json"));if(meta.name!=="turbosave-desktop-self-test"||meta.turbosavePackagedSelfTests!==true)process.exit(1)' $selfTestAsar
+if ($LASTEXITCODE -ne 0) { throw 'Run npm run build:self-test and select its output directory.' }
 
 function Invoke-Checked([string]$Path, [string]$Arguments, [int]$TimeoutSeconds) {
     $child = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru -WindowStyle Hidden
@@ -40,9 +43,8 @@ if ($OfflineToolFolder) {
 }
 Test-PackagedApp (Join-Path $release "TurboSave-Desktop-$version-portable.exe") 'Portable'
 if ($IncludeInstaller) {
-    if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Installer smoke tests are reserved for the clean CI runner.' }
     Remove-Item Env:TURBOSAVE_SETUP_TEST_OFFLINE -ErrorAction SilentlyContinue
-    $installation = Join-Path $env:RUNNER_TEMP 'TurboSave installer check'
+    $installation = Join-Path ([IO.Path]::GetTempPath()) "turbosave-self-test-install-$([guid]::NewGuid())"
     Invoke-Checked (Join-Path $release "TurboSave-Desktop-$version-setup.exe") "/S /D=$installation" 120
     Test-PackagedApp (Join-Path $installation 'TurboSave Desktop.exe') 'Installed'
 }

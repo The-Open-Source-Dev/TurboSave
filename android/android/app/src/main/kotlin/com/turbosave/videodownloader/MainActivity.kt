@@ -104,6 +104,16 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receiveShare(intent) }
+
+    private fun requestDownloadNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing || !hasWindowFocus()) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        if (saved.getBoolean("download_notifications_requested", false)) return
+        // Downloads do not depend on notification permission. Ask once, when the user queues one.
+        saved.edit().putBoolean("download_notifications_requested", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 6105)
+    }
+
     private fun pendingShares(): JSONArray = try { JSONArray(saved.getString("shares", "[]")) } catch (_: Exception) { JSONArray() }
     private fun receiveShare(value: Intent?) {
         if (value?.action != Intent.ACTION_SEND || value.type !in listOf("text/plain", "text/uri-list")) return
@@ -148,7 +158,12 @@ class MainActivity : FlutterActivity() {
                         "openGallery" -> { openGallery(call); null }
                         else -> null
                     }
-                    runOnUiThread { if (!isDestroyed) result.success(answer) }
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            result.success(answer)
+                            if (call.method == "enqueue") requestDownloadNotifications()
+                        }
+                    }
                 } catch (error: Exception) {
                     val text = when (error) {
                         is IllegalArgumentException, is IllegalStateException -> error.message?.take(220) ?: "This operation is unavailable."

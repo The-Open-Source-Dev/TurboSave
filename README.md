@@ -8,12 +8,14 @@
 
 ## Get TurboSave
 
-| Platform | Version | What’s available |
+| Platform | Published version | What’s available |
 | --- | --- | --- |
 | **Windows 10/11 x64** | `0.8.0-beta.9` | [Installer, portable app, matching source and SHA-256 checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.9) |
 | **Android** | `1.5.6+16` | [Restricted and Open APKs, source and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases) · [Build instructions](android/README.md) |
 
-The Windows beta is unsigned. First-time setup needs internet to download and verify the required tools. The Windows download links point to the published beta. Changes on the main branch can be newer than that build. The Android APKs are signed for this public release. An older APK signed with a different key requires a fresh install.
+The Windows beta is unsigned. First-time setup needs internet to download and verify the required tools. The Android APKs are signed for this public release. An older APK signed with a different key requires a fresh install.
+
+Current source versions on `main` are Windows `0.8.0-beta.9` and Android `1.5.6+16`. Fixes can land on `main` before they appear in a published build.
 
 ## What you can do
 

@@ -8,11 +8,13 @@ test('app installation requires a pinned signature and matching unexpired instal
  const trust={version:1,keys:[{id:'test-key',publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64')}]};
  const latest='0.8.0-beta.7',tag='desktop-v'+latest,name=`TurboSave-Desktop-${latest}-setup.exe`;
  const binary=Buffer.from('MZ non-executable test fixture'),asset={name,bytes:binary.length,sha256:createHash('sha256').update(binary).digest('hex')};
- const record={schema:1,repository:desktopRepo,version:latest,issuedAt:new Date(Date.now()-30_000).toISOString(),expiresAt:new Date(Date.now()+30_000).toISOString(),assets:[asset]};
+ const now=Date.now();
+ const record={schema:1,repository:desktopRepo,version:latest,issuedAt:new Date(now-3_600_000).toISOString(),expiresAt:new Date(now+3_600_000).toISOString(),assets:[asset]};
+ const expired={...record,expiresAt:new Date(now-60_000).toISOString()};
  let result=binary,mode='valid';
  const read=async url=>{
    if(url.includes('api.github.com'))return Buffer.from(JSON.stringify([{tag_name:tag,assets:[{name,size:asset.bytes,browser_download_url:`https://github.com/${desktopRepo}/releases/download/${tag}/${name}`}]}]));
-   const bytes=Buffer.from(JSON.stringify(mode==='expired'?{...record,expiresAt:new Date(Date.now()-10_000).toISOString()}:record));
+   const bytes=Buffer.from(JSON.stringify(mode==='expired'?expired:record));
    if(url.endsWith('.sig.json'))return Buffer.from(JSON.stringify({algorithm:'Ed25519',keyId:'test-key',signature:sign(null,mode==='bad signature'?Buffer.from('wrong manifest'):bytes,privateKey).toString('base64')}));
    if(url.endsWith('.json'))return bytes;
    if(mode==='interrupted')throw Error('interrupted fixture');

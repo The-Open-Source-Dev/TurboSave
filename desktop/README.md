@@ -2,7 +2,7 @@
 
 Free, open-source video downloads on Windows 10/11 x64. Built with Electron, yt-dlp and FFmpeg.
 
-The current Windows release is **0.8.0-beta.9**. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
+The latest published Windows beta is **0.8.0-beta.9**, also the current source version. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
 
 [Download beta.9](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.9) · [Changelog](CHANGELOG.md) · [Previous release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
 
@@ -124,10 +124,11 @@ npm run build
 `tools:prepare` fetches pinned publisher engines and verifies SHA-256 before using them. Exact versions, hashes and upstream references are in `engines.lock.json`. Tools are stored in `vendor/`, excluded from Git. `build` produces portable and per-user NSIS executables in `release/`. A source checkout is not the same as a tested packaged app.
 
 ```powershell
+npm run build:self-test
 npm run smoke
 ```
 
-The smoke check runs the actual packaged portable executable with the public Blender Sintel sample, saves a locally merged MP4, a converted MP3 and a thumbnail, and writes `artifacts/packaged-smoke.json`. It leaves its visible app window open for inspection. Test files stay in an isolated temporary self-test profile, whose output paths are recorded in the report.
+The self-test build goes into `artifacts/windows-self-test/` and is for local or CI testing only. The smoke check runs that packaged portable executable with the public Blender Sintel sample. It saves a merged MP4, MP3 and thumbnail, writes `artifacts/packaged-smoke.json`, and closes.
 
 `node scripts/ipc-smoke.mjs` launches the current portable executable in an isolated profile and tests state/inspection requests through its actual sandboxed renderer and preload bridge, before and after fragment changes. It writes `artifacts/packaged-ipc.json` and closes the test window. Inspection uses an invalid URL to verify the engine's input-validation response without contacting a media source.
 
