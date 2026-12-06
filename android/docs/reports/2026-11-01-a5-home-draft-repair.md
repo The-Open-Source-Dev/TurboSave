@@ -37,11 +37,11 @@ SHA-256 comparison of 81 pre-existing maintained source/test/configuration files
 
 ## Files and evidence
 
-- [main_navigation_screen.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/main_navigation_screen.dart>) — owns the draft and updates it on incoming shares.
-- [downloader_screen.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/downloader_screen.dart>) — restores/reports draft text while preserving controller disposal and existing share presentation.
-- Added [home_draft_test.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/home_draft_test.dart>) — eight regression cases.
-- Updated the [roadmap](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/plans/2026-10-30-mobile-bug-fixing-roadmap.md>) and added this report.
-- [Recovery evidence](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a5-draft>) — original/new failing-before logs, focused/full Flutter results, analysis, before-files, hash comparison and a three-file repair patch validated with `git apply --reverse --check`.
+- [main_navigation_screen.dart](../../lib/screens/main_navigation_screen.dart) — owns the draft and updates it on incoming shares.
+- [downloader_screen.dart](../../lib/screens/downloader_screen.dart) — restores/reports draft text while preserving controller disposal and existing share presentation.
+- Added [home_draft_test.dart](../../test/home_draft_test.dart) — eight regression cases.
+- Updated the [roadmap](../plans/2026-10-30-mobile-bug-fixing-roadmap.md) and added this report.
+- Recovery evidence (historical reference, not in the repository) — original/new failing-before logs, focused/full Flutter results, analysis, before-files, hash comparison and a three-file repair patch validated with `git apply --reverse --check`.
 
 Local branch: `fix/a5-home-draft`. The repository still has no initial commit, so no partial initial commit or broad staging was made. Before-files and the validated patch preserve this finding separately. Nothing was pushed or deployed.
 

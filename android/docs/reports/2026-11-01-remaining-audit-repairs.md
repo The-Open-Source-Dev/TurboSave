@@ -58,13 +58,13 @@ Python uses the existing local Python 3.11 toolchain: `python.exe -m unittest di
 
 ## Files and evidence
 
-- [shared_link_service.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/shared_link_service.dart>) — A6/A8.
-- [download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>) — A10.
-- [downloader_screen.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/downloader_screen.dart>) — A9.
-- [analysis_options.yaml](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/analysis_options.yaml>) — A13.
-- Added [shared_link_recovery_test.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/shared_link_recovery_test.dart>) and [theme_and_fetch_accessibility_test.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/theme_and_fetch_accessibility_test.dart>).
+- [shared_link_service.dart](../../lib/services/shared_link_service.dart) — A6/A8.
+- [download_provider.dart](../../lib/providers/download_provider.dart) — A10.
+- [downloader_screen.dart](../../lib/screens/downloader_screen.dart) — A9.
+- [analysis_options.yaml](../../analysis_options.yaml) — A13.
+- Added [shared_link_recovery_test.dart](../../test/shared_link_recovery_test.dart) and [theme_and_fetch_accessibility_test.dart](../../test/theme_and_fetch_accessibility_test.dart).
 - Updated the roadmap, root repair report and release-readiness notes to distinguish current source verification from historical APK evidence.
-- [Integrity evidence and six-file source/test patch](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/remaining-audit>), including before-files, native XML, hashes, verification JSON and reverse patch validation.
+- Integrity evidence and six-file source/test patch (historical reference, not in the repository), including before-files, native XML, hashes, verification JSON and reverse patch validation.
 - Logs under `_recovery/`: `remaining-before-flutter.log`, `remaining-new-before.log`, `remaining-focused.log`, `remaining-before-analysis.log`, `remaining-flutter-full.log`, `remaining-open-policy.log`, `remaining-analysis-full.log`, `remaining-native-full.log` and `remaining-python-full.log`.
 
 SHA-256 comparison covers all 82 pre-existing maintained source/test/configuration files and all 99 archived files. Only the four intended source/configuration files changed. Local branch: `fix/remaining-mobile-audit`. The repository still has no initial commit; no partial initial commit, broad staging, push, deployment or installation was made. Before-files and a validated patch preserve these repairs.

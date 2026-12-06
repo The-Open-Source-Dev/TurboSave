@@ -1,7 +1,5 @@
 # TurboSave In-App Media Player Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use the executing-plans skill to implement this plan task-by-task.
-
 **Goal:** Open completed Library video and audio inside TurboSave with native playback controls.
 
 **Architecture:** Keep Flutter responsible for Library interaction and keep Android responsible for validating owned download URIs. After existing ownership checks, `MainActivity` starts a non-exported `PlayerActivity` that uses platform `VideoView`, `SeekBar`, and playback widgets.

@@ -50,28 +50,28 @@ android/gradlew.bat -p android :app:testRestrictedDebugUnitTest \
 
 Changed:
 
-- [MainActivity.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt>) — reconcile dispatch, batched status lookups, persisted unacknowledged IDs and direct owned-ID/URI checks.
-- [android_download_service.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/android_download_service.dart>) — reconciliation method and native ID in open/share calls.
-- [download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>) — serialized cleanup after successful saves, startup reconciliation, unchanged-set suppression, diagnostics and ID forwarding.
-- [Roadmap](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/plans/2026-10-30-mobile-bug-fixing-roadmap.md>) — A12 progress; A4 remains the next unapproved repair.
+- [MainActivity.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt) — reconcile dispatch, batched status lookups, persisted unacknowledged IDs and direct owned-ID/URI checks.
+- [android_download_service.dart](../../lib/services/android_download_service.dart) — reconciliation method and native ID in open/share calls.
+- [download_provider.dart](../../lib/providers/download_provider.dart) — serialized cleanup after successful saves, startup reconciliation, unchanged-set suppression, diagnostics and ID forwarding.
+- [Roadmap](../plans/2026-10-30-mobile-bug-fixing-roadmap.md) — A12 progress; A4 remains the next unapproved repair.
 
 Added:
 
-- [DownloadRecords.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/DownloadRecords.kt>).
-- [DownloadRecordsTest.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/test/kotlin/com/turbosave/videodownloader/DownloadRecordsTest.kt>).
-- [native_records_reconciliation_test.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/native_records_reconciliation_test.dart>).
+- [DownloadRecords.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/DownloadRecords.kt).
+- [DownloadRecordsTest.kt](../../android/app/src/test/kotlin/com/turbosave/videodownloader/DownloadRecordsTest.kt).
+- [native_records_reconciliation_test.dart](../../test/native_records_reconciliation_test.dart).
 - This report and A12 recovery evidence.
 
 ## Evidence and Git
 
 Local branch: `fix/a12-native-records`. The repository still has no initial commit. No partial initial commit, push, deployment or installation was made. A six-file source/test patch and before-files preserve the repair relative to A3.
 
-- [Validated patch](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-records/repair.patch>) — `git apply --reverse --check` passes with the existing line endings.
-- [Integrity, full failure names and two-run results](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-records/verification.json>).
-- [Source-backed old algorithm model](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-records/before.json>).
-- [Flutter pass 1](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-flutter-pass1.log>) and [pass 2](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-flutter-pass2.log>).
-- [Native pass 1](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-native-1.log>), [pass 2](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-native-2.log>) and [live retry](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-native-live-retry.log>). XML snapshots are retained separately for both full runs.
-- [Dart analysis](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-analysis.log>) and [Python suite](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a12-python.log>).
+- Validated patch (historical reference, not in the repository) — `git apply --reverse --check` passes with the existing line endings.
+- Integrity, full failure names and two-run results (historical reference, not in the repository).
+- Source-backed old algorithm model (historical reference, not in the repository).
+- Flutter pass 1 (historical reference, not in the repository) and pass 2 (historical reference, not in the repository).
+- Native pass 1 (historical reference, not in the repository), pass 2 (historical reference, not in the repository) and live retry (historical reference, not in the repository). XML snapshots are retained separately for both full runs.
+- Dart analysis (historical reference, not in the repository) and Python suite (historical reference, not in the repository).
 
 ## Limits and remaining checks
 

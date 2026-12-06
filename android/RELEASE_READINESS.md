@@ -12,13 +12,13 @@ Android 14+ runs the relay in a persisted user-initiated transfer job. Earlier A
 
 The [1.5.4 release audit](docs/reports/2026-12-04-release-audit-1.5.4.md) records the previous release checks. The [November 27 validation report](docs/reports/2026-11-27-release-validation.md) records checks for `1.5.3+13`.
 
-Video Clipper is available on Android 10 or newer for compatible direct MP4 with audio. Native trimming and queue integration are present. Verify cut points, audio sync and restart recovery on physical devices before distributing a signed APK.
+Video Clipper is available on Android 10 or newer for compatible direct MP4 with audio. Native trimming and queue integration are present. Cut points, audio sync and restart recovery still need testing on physical devices.
 
 ## Physical-device checks still required
 
-No phone or emulator was connected for the November 27 checks. The maintainer requested PC checks and an explicit record of pending device tests.
+The signed Open 1.5.5 APK installed successfully on a Samsung SM-M022G. The Restricted edition passed package and signing checks on the PC. The following checks are still pending:
 
-- Install the newly built test APK on physical ARM32 and ARM64 devices, then test an upgrade retaining settings, history and completed media.
+- Check the Restricted install and both editions on ARM64. Test a future same-key upgrade that retains settings, history and completed media.
 - Save real single-file video and audio. Confirm duration, sound, seek and playback in another player.
 - On Android 10+, save separate MP4/AAC tracks and verify the merged file contains both streams.
 - Background the app, turn the screen off, and check completion and the foreground notification. Exercise process death, relay restart, cancellation and retry.

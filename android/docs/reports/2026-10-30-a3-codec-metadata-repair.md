@@ -40,28 +40,28 @@ No issues found!
 
 Changed:
 
-- [media_extractor.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/python/media_extractor.py>) — conservative unknown-codec handling, uncertainty flag and known-format priority.
-- [video_parser_service.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/video_parser_service.dart>) — visible sound uncertainty label.
-- [Roadmap](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/plans/2026-10-30-mobile-bug-fixing-roadmap.md>) — A3 progress and next checkpoint.
+- [media_extractor.py](../../android/app/src/main/python/media_extractor.py) — conservative unknown-codec handling, uncertainty flag and known-format priority.
+- [video_parser_service.dart](../../lib/services/video_parser_service.dart) — visible sound uncertainty label.
+- [Roadmap](../plans/2026-10-30-mobile-bug-fixing-roadmap.md) — A3 progress and next checkpoint.
 
 Added:
 
-- [unknown_codecs_test.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/unknown_codecs_test.py>) — 12 positive, negative, policy, deduplication and cancellation regression tests.
-- [unknown_codecs_test.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/unknown_codecs_test.dart>) — three parser/label compatibility tests.
+- [unknown_codecs_test.py](../../test/unknown_codecs_test.py) — 12 positive, negative, policy, deduplication and cancellation regression tests.
+- [unknown_codecs_test.dart](../../test/unknown_codecs_test.dart) — three parser/label compatibility tests.
 - This report and the A3 recovery evidence directory.
 
 ## Evidence and Git
 
 Local branch: `fix/a3-codec-metadata`. This repository still has no initial commit. No partial initial commit, push or deployment was made; the before-files and validated four-file source/test patch preserve the repair relative to A11.
 
-- [Source/test patch](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a3-codec/repair.patch>) — `git apply --reverse --check` passes, including the existing Windows line endings.
-- [Scope and failure comparison](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a3-codec/verification.json>).
-- [Original A3 failing log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a3-before.log>).
-- [Python suite](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a3-python-full.log>).
-- [Flutter suite](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a3-flutter.log>).
-- [Dart analysis](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a3-analysis.log>).
-- [Installed HTML5 parser and live host probe](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a3-html5.log>).
-- [Installed yt-dlp transport](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a3-transport.log>).
+- Source/test patch (historical reference, not in the repository) — `git apply --reverse --check` passes, including the existing Windows line endings.
+- Scope and failure comparison (historical reference, not in the repository).
+- Original A3 failing log (historical reference, not in the repository).
+- Python suite (historical reference, not in the repository).
+- Flutter suite (historical reference, not in the repository).
+- Dart analysis (historical reference, not in the repository).
+- Installed HTML5 parser and live host probe (historical reference, not in the repository).
+- Installed yt-dlp transport (historical reference, not in the repository).
 
 ## Limits
 

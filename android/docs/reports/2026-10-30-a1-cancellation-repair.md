@@ -1,11 +1,11 @@
 # A1 repair — cancellation/completion race
 
-Date: 30 October 2026. Scope: **A1 only** from [the second mobile audit](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/SECOND_MOBILE_BUG_AUDIT.md>).
+Date: 30 October 2026. Scope: **A1 only** from [the second mobile audit](../../SECOND_MOBILE_BUG_AUDIT.md).
 Status: repaired and verified in local automated tests. Other findings await separate approval.
 
 ## What changed
 
-In [DownloadProvider](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:39>), cancellation now has a per-task in-flight guard.
+In [DownloadProvider](../../lib/providers/download_provider.dart), cancellation now has a per-task in-flight guard.
 
 - Polling omits tasks being cancelled and ignores late snapshots for those tasks.
 - Successful cancellation removes and persists the task without allowing a late completion to add it to Library.
@@ -28,7 +28,7 @@ Native cancel removed the file; it must not remain marked Saved.
 
 It now passes in the full suite.
 
-Added [eight separate cancellation tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/cancellation_race_test.dart>) covering:
+Added [eight separate cancellation tests](../../test/cancellation_race_test.dart) covering:
 
 1. Cancellation finishing before a stale completion response.
 2. A completion response arriving during cancellation, including persisted-state restoration.
@@ -68,12 +68,12 @@ No new failure names appeared, and all previously passing tests still pass. The 
 
 Changed existing files:
 
-- [download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>) — cancellation ownership and Retry coordination.
-- [roadmap](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/plans/2026-10-30-mobile-bug-fixing-roadmap.md>) — A1 progress and next approval checkpoint.
+- [download_provider.dart](../../lib/providers/download_provider.dart) — cancellation ownership and Retry coordination.
+- [roadmap](../plans/2026-10-30-mobile-bug-fixing-roadmap.md) — A1 progress and next approval checkpoint.
 
 Added:
 
-- [cancellation_race_test.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/cancellation_race_test.dart>).
+- [cancellation_race_test.dart](../../test/cancellation_race_test.dart).
 - This report.
 - Before-file, patch, integrity evidence and verification logs under _recovery.
 
@@ -85,18 +85,18 @@ The repository has no initial commit and its application files were already untr
 
 A partial root commit containing only the provider would not establish a useful buildable baseline. No commit or push was made. Instead:
 
-- [Original provider before A1](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a1-cancellation/download_provider.before.dart>).
-- [Reviewable provider patch](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a1-cancellation/provider.patch>), validated with `git apply --reverse --check` against the repaired file.
-- [Integrity and failure-name comparison](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a1-cancellation/verification.json>).
+- Original provider before A1 (historical reference, not in the repository).
+- Reviewable provider patch (historical reference, not in the repository), validated with `git apply --reverse --check` against the repaired file.
+- Integrity and failure-name comparison (historical reference, not in the repository).
 
 The roadmap's usual per-finding commit step remains pending a proper initial repository baseline. This does not block reviewing/testing the A1 repair; no unrelated files were staged.
 
 ## Logs
 
-- [Original A1 reproduction before repair](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a1-before.log>).
-- [Eight cancellation tests after repair](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a1-new-tests-after.log>).
-- [Final full Flutter run](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a1-full-flutter.log>).
-- [Final maintained-source analysis](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a1-analysis.log>).
+- Original A1 reproduction before repair (historical reference, not in the repository).
+- Eight cancellation tests after repair (historical reference, not in the repository).
+- Final full Flutter run (historical reference, not in the repository).
+- Final maintained-source analysis (historical reference, not in the repository).
 
 ## Not verified
 

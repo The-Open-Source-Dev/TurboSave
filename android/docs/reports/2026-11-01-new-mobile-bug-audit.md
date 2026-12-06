@@ -18,7 +18,7 @@ This is a report-only review. No production code, existing tests or dependencies
 
 ### B1 — unremovable stale records can exhaust the queue
 
-Sources: [cancelTask](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:623>), [queue capacity check](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:352>), [native ownership guard](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt:212>).
+Sources: [cancelTask](../../lib/providers/download_provider.dart), [queue capacity check](../../lib/providers/download_provider.dart), [native ownership guard](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt).
 
 The query path correctly returns `unknown` for an unowned ID and Dart marks that task failed. But cancelTask still sends that ID to native Cancel. The native ownership guard throws “This download does not belong to this app.” Task removal and persistence occur only after the awaited call succeeds, so the local failed record remains.
 
@@ -34,7 +34,7 @@ Both reproductions fail their correct-behavior assertions. The method-channel mo
 
 ### B2 — direct audio containers are still treated as video
 
-Sources: [direct-file inspection result](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/video_parser_service.dart:29>), [extension-only audio inference](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/video_parser_service.dart:71>), [file-action MIME selection](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:709>).
+Sources: [direct-file inspection result](../../lib/services/video_parser_service.dart), [extension-only audio inference](../../lib/services/video_parser_service.dart), [file-action MIME selection](../../lib/providers/download_provider.dart).
 
 Native inspect already supplies a MIME value, but the direct-file parser reads only its byte count and infers audio kind from the URL extension. MP4 and WebM are not in audioExtensions, so explicit `audio/mp4` and `audio/webm` responses lose their audio kind.
 
@@ -54,7 +54,7 @@ The same openFile method chooses MIME for Share. File bytes are not shown to be 
 
 ### B3 — valid final media response after Early Hints is rejected
 
-Sources: [native response parser](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt:39>) and [preflight status requirement](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt:153>).
+Sources: [native response parser](../../android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt) and [preflight status requirement](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt).
 
 The parser returns immediately for the first status other than 200/206. With a 103 informational response followed by 200 and valid MP4 bytes, it therefore returns status 103 and an empty prefix. MainActivity then reports the file unavailable. A 103 response precedes the final response and must not replace its processing. [RFC 8297, section 2](https://www.rfc-editor.org/info/rfc8297/).
 
@@ -75,15 +75,15 @@ This is an in-memory protocol reproduction, not evidence that a particular named
 
 ## Evidence and checks
 
-- [Four failing Flutter reproductions](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/review-2026-11-01-162837/review_reproductions_test.dart>) and [their output](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/review-2026-11-01-162837/flutter-reproductions.log>). These tests are isolated in the ignored recovery folder; existing tests remain intact.
-- [Native parser harness](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/review-2026-11-01-162837/EarlyHintsAudit.java>), [passing control](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/review-2026-11-01-162837/http-plain.log>) and [failing Early Hints case](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/review-2026-11-01-162837/http-early-hints.log>).
-- [Tracked-file integrity check](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/review-2026-11-01-162837/source-integrity.json>): all 126 pre-existing tracked files retain their original SHA-256 hashes.
-- Earlier general suite results for this same unchanged commit were 153 Restricted Flutter passes, 40 targeted Open passes and 40 Python passes. The native live check timed out initially and passed on retry. Those existing tests did not cover the cases above. See [the prior retest report](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/retest-2026-11-01-161038/report.md>).
+- Four failing Flutter reproductions (historical reference, not in the repository) and their output (historical reference, not in the repository). These tests are isolated in the ignored recovery folder; existing tests remain intact.
+- Native parser harness (historical reference, not in the repository), passing control (historical reference, not in the repository) and failing Early Hints case (historical reference, not in the repository).
+- Tracked-file integrity check (historical reference, not in the repository): all 126 pre-existing tracked files retain their original SHA-256 hashes.
+- Earlier general suite results for this same unchanged commit were 153 Restricted Flutter passes, 40 targeted Open passes and 40 Python passes. The native live check timed out initially and passed on retry. Those existing tests did not cover the cases above. See the prior retest report (historical reference, not in the repository).
 
 Flutter reproduction command:
 
 ```powershell
-flutter test --no-pub --flavor restricted 'C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/review-2026-11-01-162837/review_reproductions_test.dart' --reporter expanded
+flutter test --no-pub --flavor restricted '_recovery/review-2026-11-01-162837/review_reproductions_test.dart' --reporter expanded
 ```
 
 The native harness uses Android Studio's existing JDK, the existing restrictedDebug Kotlin classes under `build/app/tmp/kotlin-classes/restrictedDebug`, and the cached Kotlin 2.2.21 standard library. Its plain and early-hints arguments use the same `android/app/src/test/resources/media-signatures/leading-free.mp4` fixture.

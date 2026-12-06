@@ -1,7 +1,5 @@
 # Media Player and Slideshow Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use the executing-plans skill to implement this plan task-by-task.
-
 **Goal:** Add selectable TikTok/Instagram slideshow downloads and a polished in-app viewer for saved video, audio, and image collections.
 
 **Architecture:** Extend the existing extractor and `FormatOption` pipeline with an image media flag, then enqueue selected images through the existing durable Android DownloadManager flow. Persist collection identity on each task so Library can group a slideshow and pass verified content URIs to the native player/gallery. Upgrade the existing native `PlayerActivity` without adding a media dependency.

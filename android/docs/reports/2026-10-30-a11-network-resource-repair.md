@@ -1,6 +1,6 @@
 # A11 repair — bounded metadata networking
 
-Date: 30 October 2026. Scope: **A11 only** from [the second mobile audit](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/SECOND_MOBILE_BUG_AUDIT.md>).
+Date: 30 October 2026. Scope: **A11 only** from [the second mobile audit](../../SECOND_MOBILE_BUG_AUDIT.md).
 Status: implemented and verified by controlled resource tests, a live native HTTPS probe and the installed yt-dlp transport. Physical-device and remaining platform limits are listed below.
 
 ## Reproduction before repair
@@ -9,13 +9,13 @@ Added controlled Python transport tests against the original extractor. Six of s
 
 The tests advance a fake monotonic clock rather than waiting a real minute. They use synthetic HTTPS responses and public-address DNS fixtures; they do not contact an attacker-controlled site or weaken production URL validation.
 
-Evidence: [baseline resource failures](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-python-before.log>).
+Evidence: baseline resource failures (historical reference, not in the repository).
 
 ## What changed
 
 ### Shared native deadline
 
-[NetworkBudget](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/NetworkBudget.kt:15>) establishes a 65-second deadline when an operation is dispatched. The same budget is passed through queued network work, DNS checks, header validation, redirects and connection attempts.
+[NetworkBudget](../../android/app/src/main/kotlin/com/turbosave/videodownloader/NetworkBudget.kt) establishes a 65-second deadline when an operation is dispatched. The same budget is passed through queued network work, DNS checks, header validation, redirects and connection attempts.
 
 - DNS waits use a fixed two-worker JVM pool with no queued backlog. Exhausted lookup capacity returns a clear retry error.
 - Expired queued network operations do not start a new lookup.
@@ -26,7 +26,7 @@ Evidence: [baseline resource failures](<C:/Users/HP OFFICIAL/Desktop/app/TurboSa
 
 ### Bounded Python metadata
 
-[MetadataBudget](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/python/metadata_budget.py:23>) applies the remaining operation budget to request entry, socket work, response reading, DNS validation and later format/thumbnail processing.
+[MetadataBudget](../../android/app/src/main/python/metadata_budget.py) applies the remaining operation budget to request entry, socket work, response reading, DNS validation and later format/thumbnail processing.
 
 | Limit | Behavior |
 |---|---|
@@ -54,7 +54,7 @@ The initial 4 MiB response cap was exercised at the boundary, above it, with com
 
 A bounded live HTML measurement read the TurboSave homepage successfully: **19,224 bytes, identity encoding**. The Blender homepage and Vimeo measurement attempts returned URLError and HTTPError respectively, so no size result is claimed for those pages. This is a small measurement sample, not a full provider corpus. The cap is a conservative initial guard; legitimate providers requiring larger metadata can return a size error and need measured follow-up.
 
-Evidence: [metadata size measurements](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-network/metadata-sizes.json>).
+Evidence: metadata size measurements (historical reference, not in the repository).
 
 ## Verification
 
@@ -108,18 +108,18 @@ Native testing reused existing Flutter debug assets while compiling native sourc
 
 Modified existing sources:
 
-- [MainActivity.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt>).
-- [PublicMediaProbe.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt>).
-- [LinkRules.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/LinkRules.kt>).
-- [media_extractor.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/python/media_extractor.py>).
+- [MainActivity.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt).
+- [PublicMediaProbe.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt).
+- [LinkRules.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/LinkRules.kt).
+- [media_extractor.py](../../android/app/src/main/python/media_extractor.py).
 
 Added:
 
-- [NetworkBudget.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/NetworkBudget.kt>).
-- [metadata_budget.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/python/metadata_budget.py>).
-- [NetworkBudgetTest.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/test/kotlin/com/turbosave/videodownloader/NetworkBudgetTest.kt>).
-- [extractor_resources_test.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/extractor_resources_test.py>).
-- [metadata_budget_test.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/metadata_budget_test.py>).
+- [NetworkBudget.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/NetworkBudget.kt).
+- [metadata_budget.py](../../android/app/src/main/python/metadata_budget.py).
+- [NetworkBudgetTest.kt](../../android/app/src/test/kotlin/com/turbosave/videodownloader/NetworkBudgetTest.kt).
+- [extractor_resources_test.py](../../test/extractor_resources_test.py).
+- [metadata_budget_test.py](../../test/metadata_budget_test.py).
 - This report, roadmap progress and evidence files.
 
 A SHA-256 comparison of **64 pre-existing source/test/configuration files** found only the four intended source files changed. All prior tests, Dart application code, dependency declarations/lockfile and blocked-host data remain unchanged. No new package was added.
@@ -128,13 +128,13 @@ A SHA-256 comparison of **64 pre-existing source/test/configuration files** foun
 
 Local branch: `fix/a11-network-budgets`. The repository still has no initial commit; no partial initial commit, push or deployment was made. Before-files and a validated nine-file source/test patch preserve this repair relative to A2.
 
-- [Reviewable source/test patch](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-network/repair.patch>), validated with `git apply --reverse --check`.
-- [Integrity and test comparison](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-network/verification.json>).
-- [Python suite log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-python-full.log>).
-- [Native suite and live probe log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-native.log>).
-- [Flutter suite log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-flutter.log>).
-- [Dart analysis log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-analysis.log>).
-- [Installed yt-dlp transport check](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a11-real-ytdlp.log>).
+- Reviewable source/test patch (historical reference, not in the repository), validated with `git apply --reverse --check`.
+- Integrity and test comparison (historical reference, not in the repository).
+- Python suite log (historical reference, not in the repository).
+- Native suite and live probe log (historical reference, not in the repository).
+- Flutter suite log (historical reference, not in the repository).
+- Dart analysis log (historical reference, not in the repository).
+- Installed yt-dlp transport check (historical reference, not in the repository).
 
 ## Remaining limits and unverified behavior
 

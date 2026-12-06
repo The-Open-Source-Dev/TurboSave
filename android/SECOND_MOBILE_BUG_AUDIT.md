@@ -20,7 +20,7 @@ P2 = functional or robustness issue worth fixing; P3 = minor interaction/tooling
 
 ### A1 — P2: cancelling while a completion query returns leaves a deleted file in Library
 
-Source: [polling/completion handling](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:428>) and [cancelTask](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:570>).
+Source: [polling/completion handling](lib/providers/download_provider.dart) and [cancelTask](lib/providers/download_provider.dart).
 
 The poller can be awaiting Android while Cancel starts awaiting native cancellation. If the completion snapshot returns first, the task is moved from Activity to Library. Native cancellation then removes the Android download/file, but cancelTask only removes the task from the active list. It leaves the completed record behind and persists it as Saved.
 
@@ -32,7 +32,7 @@ Repair direction, not implemented: give cancellation an explicit in-flight state
 
 ### A2 — P2: a wrong-type saved setting prevents provider initialization
 
-Source: [_restoreState](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:138>) and [onboarding preference read](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/main.dart:26>).
+Source: [_restoreState](lib/providers/download_provider.dart) and [onboarding preference read](lib/main.dart).
 
 Settings are read with typed SharedPreferences getters outside a recovery boundary. A stored string at the boolean wifi_only key throws a TypeError, rejects provider.ready, and prevents methods awaiting ready from working. A wrong-type onboarding preference has the same unguarded pattern before runApp.
 
@@ -44,7 +44,7 @@ Test: `one malformed saved setting should not prevent download initialization` �
 
 ### A3 — P2: complete HTML5 videos are discarded when yt-dlp omits codec metadata
 
-Source: [normalized_formats](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/python/media_extractor.py:37>), especially the audio decision at line 45.
+Source: [normalized_formats](android/app/src/main/python/media_extractor.py), especially the audio decision at line 45.
 
 The code treats unknown/missing acodec as definitely no audio and discards the format. yt-dlp's GenericIE HTML5 parser can return an ordinary MP4 source with vcodec = None and no acodec field. That metadata does not establish that the actual MP4 lacks sound.
 
@@ -56,7 +56,7 @@ Repair direction, not implemented: distinguish unknown codecs from explicitly ab
 
 ### A4 — P2: valid MP4 and RF64/WAV containers fail the file check
 
-Source: [hasMediaSignature](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MediaSignatures.kt:18>); used by preflight and completed-file snapshots in MainActivity.
+Source: [hasMediaSignature](android/app/src/main/kotlin/com/turbosave/videodownloader/MediaSignatures.kt); used by preflight and completed-file snapshots in MainActivity.
 
 The MP4 check requires one of a small set of first atom types. A legal leading free box is rejected even when a valid ftyp/moov/mdat sequence follows. WAV accepts only RIFF/WAVE and rejects RF64/WAVE.
 
@@ -64,13 +64,13 @@ The MP4 check requires one of a small set of first atom types. A legal leading f
 
 Tests: `acceptsMp4WithAValidLeadingFreeBox` and `acceptsRf64WaveFiles` — both fail. These are two container cases of one signature false-negative finding.
 
-Fixtures: [leading-free.mp4](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-media/leading-free.mp4>) and [rf64.wav](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-media/rf64.wav>).
+Fixtures: leading-free.mp4 (historical reference, not in the repository) and rf64.wav (historical reference, not in the repository).
 
 The existing header-only validation limitation is not the finding here; the finding is rejecting independently valid files.
 
 ### A5 — P2: switching tabs destroys the typed Home URL
 
-Source: [page construction](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/main_navigation_screen.dart:97>), [KeyedSubtree](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/main_navigation_screen.dart:157>), [Home text controller](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/downloader_screen.dart:34>).
+Source: [page construction](lib/screens/main_navigation_screen.dart), [KeyedSubtree](lib/screens/main_navigation_screen.dart), [Home text controller](lib/screens/downloader_screen.dart).
 
 Tabs deliberately unmount their screens, but the typed URL lives only in Home's controller. Returning Home reconstructs it from the last shared URL or an empty string.
 
@@ -82,7 +82,7 @@ Test: `Home should preserve the typed link across tab changes` — fails.
 
 ### A6 — P2: failed share acknowledgement is never retried on resume
 
-Source: [_seen guard](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/shared_link_service.dart:75>) and [acknowledgement](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/shared_link_service.dart:90>).
+Source: [_seen guard](lib/services/shared_link_service.dart) and [acknowledgement](lib/services/shared_link_service.dart).
 
 An ID enters _seen before acknowledgement. If the native acknowledgement throws, the native inbox retains the item, but the next resume suppresses it because it is already in _seen. The comment saying it is retained for a later resume does not match the behavior.
 
@@ -94,7 +94,7 @@ Test: `failed native share acknowledgement must be retried on resume` — expect
 
 ### A7 — P2: audio-only MP4 is opened/shared as video and loses its kind after restoration
 
-Source: [saved task fields](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:207>), [restored media kind](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:237>) and [openFile MIME map](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:650>).
+Source: [saved task fields](lib/providers/download_provider.dart), [restored media kind](lib/providers/download_provider.dart) and [openFile MIME map](lib/providers/download_provider.dart).
 
 The parser supports a separate audioOnly flag, including for an MP4 container. openFile ignores that flag and chooses video/mp4 from the extension. Saved tasks also omit the flag and infer it from extension on restoration. Audio-only WebM has the same extension-versus-kind issue.
 
@@ -104,7 +104,7 @@ Test: `audio-only MP4 should open with an audio MIME type` — fails.
 
 ### A8 — P2: share parsing changes valid literal URLs
 
-Source: [trailing punctuation removal](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/shared_link_service.dart:27>).
+Source: [trailing punctuation removal](lib/services/shared_link_service.dart).
 
 The parser strips trailing punctuation unconditionally, including when the shared text consists only of a literal URL. Such characters can be meaningful in path/query values.
 
@@ -114,7 +114,7 @@ Test: `sharing a literal URL must preserve its trailing query punctuation` — f
 
 ### A9 — P2: the primary fetch button has no accessible name
 
-Source: [icon-only FilledButton](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/downloader_screen.dart:374>).
+Source: [icon-only FilledButton](lib/screens/downloader_screen.dart).
 
 The main link action contains an arrow icon and no text, Tooltip or Semantics label. A screen reader sees a button without an action name.
 
@@ -124,7 +124,7 @@ Test: `primary fetch button should have a screen-reader label` — fails. TalkBa
 
 ### A10 — P3: the theme toggle does nothing on its first tap in System/light mode
 
-Source: [toggleTheme](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:697>).
+Source: [toggleTheme](lib/providers/download_provider.dart).
 
 The toggle compares the stored enum only. System is treated like Dark and switched to Light, even when the resolved system theme is already Light. The user expects the visible theme to change.
 
@@ -136,7 +136,7 @@ Test: `theme toggle should switch from system-light to dark on the first tap` �
 
 ### A11 — P2 risk: the network work has no reliable overall time/body-size budget
 
-Sources: [response reader](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt:13>), [per-address timeouts](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt:71>), [two-worker pool](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt:27>), [extractor deadline](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/python/media_extractor.py:72>).
+Sources: [response reader](android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt), [per-address timeouts](android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt), [two-worker pool](android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt), [extractor deadline](android/app/src/main/python/media_extractor.py).
 
 Native preflight has useful byte limits and per-read socket timeouts, but no overall deadline across addresses, redirects and reads. A peer delivering bytes just before each read timeout can keep it occupied much longer than a user expects. During enqueuing, cancelTask returns without cancelling that operation.
 
@@ -146,7 +146,7 @@ This is source-backed resource-exhaustion risk. **No OOM, sustained battery drai
 
 ### A12 — P2 risk: native download records grow for the lifetime of use, and opening a file scans them
 
-Sources: [owned/verified state](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt:33>), [ID persistence](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt:174>), [openFile ownership scan](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt:212>), [record deletion/clearing](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:671>).
+Sources: [owned/verified state](android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt), [ID persistence](android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt), [openFile ownership scan](android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt), [record deletion/clearing](lib/providers/download_provider.dart).
 
 Successful download IDs remain in the persisted owned set, and verification results remain in the activity's map. The 100-record Dart Library limit, Delete record and Clear private records do not prune that native bookkeeping. Only native cancel removes it.
 
@@ -158,7 +158,7 @@ This is an unbounded-growth/linear-query code-path finding. **No measured phone 
 
 ### A13 — P3: whole-folder analysis includes broken historical backups
 
-Source: [analysis exclusions](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/analysis_options.yaml:1>).
+Source: [analysis exclusions](analysis_options.yaml).
 
 `flutter analyze` scans _private-backups/cleanup-20261009-013903/lib because that archive path is not excluded. It returns **35 diagnostics, all in the old backup code**, including missing imports. This prevents a clean repository-wide analysis check even though the maintained app compiles independently of those archives.
 
@@ -191,16 +191,16 @@ Maintained analysis: No issues found! (ran in 14.4s)
 
 Evidence files:
 
-- [Dart audit reproductions](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>).
-- [JVM audit reproductions](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/test/kotlin/com/turbosave/videodownloader/SecondMediaAuditTest.kt>).
-- [Python audit reproduction](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_extractor_audit_test.py>).
-- [Original Flutter suite log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-baseline.log>).
-- [Full Flutter log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-full-flutter.log>).
-- [JVM log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-native.log>).
-- [Python log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-python.log>).
-- [Whole-folder analysis log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-analysis.log>).
-- [Maintained-source analysis log](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-current-analysis.log>).
-- [Source-integrity evidence](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-source-integrity.json>).
+- [Dart audit reproductions](test/second_audit_test.dart).
+- [JVM audit reproductions](android/app/src/test/kotlin/com/turbosave/videodownloader/SecondMediaAuditTest.kt).
+- [Python audit reproduction](test/second_extractor_audit_test.py).
+- Original Flutter suite log (historical reference, not in the repository).
+- Full Flutter log (historical reference, not in the repository).
+- JVM log (historical reference, not in the repository).
+- Python log (historical reference, not in the repository).
+- Whole-folder analysis log (historical reference, not in the repository).
+- Maintained-source analysis log (historical reference, not in the repository).
+- Source-integrity evidence (historical reference, not in the repository).
 
 From the mobile project directory, the Flutter and Python checks are:
 

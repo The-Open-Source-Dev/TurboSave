@@ -4,7 +4,7 @@
 
 **Save videos and audio for offline playback.** Paste a link, pick a format and quality, and save the file on your device. TurboSave is free and open source. No TurboSave account required.
 
-**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.9/TurboSave-Desktop-0.8.0-beta.9-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.9/TurboSave-Desktop-0.8.0-beta.9-portable.exe) · [Download for Android](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.5) · [All releases](https://github.com/The-Open-Source-Dev/TurboSave/releases)
+**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.9/TurboSave-Desktop-0.8.0-beta.9-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.9/TurboSave-Desktop-0.8.0-beta.9-portable.exe) · [Android Open APK](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/android-v1.5.5/TurboSave-Open-1.5.5.apk) · [All releases](https://github.com/The-Open-Source-Dev/TurboSave/releases)
 
 ## Get TurboSave
 
@@ -37,7 +37,7 @@ These previews show example data.
 
 Available formats and qualities depend on the source. Sign-in, DRM and site restrictions can affect availability. Save only media you have permission to download. TurboSave Web is maintained separately.
 
-## Release audits
+## Previous release audits
 
 - [Windows 0.8.0-beta.8](desktop/RELEASE_AUDIT-0.8.0-beta.8.md)
 - [Android 1.5.4+14](android/docs/reports/2026-12-04-release-audit-1.5.4.md)

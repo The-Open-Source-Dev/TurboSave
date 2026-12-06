@@ -1,7 +1,5 @@
 # TurboSave Mobile Bug-Fixing Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use the executing-plans skill to implement this plan task-by-task.
-
 **Goal:** Repair the 10 reproduced bugs, investigate and resolve the two code-review risks, restore useful repository checks, and validate both Android editions before release.
 
 **Architecture:** Keep the local Flutter → Kotlin → yt-dlp/Python architecture and Android DownloadManager. Fix each root cause where its state is owned; preserve existing security checks and existing tests. Work on one finding per session and use one independently reviewable local commit per completed finding.
@@ -10,8 +8,8 @@
 
 Plan created: 30 October 2026. Execution update (1 November 2026): all 13 recorded findings are addressed in source and automated checks. The latest user instruction, “just fix all”, authorized completing A6, A8, A9, A10 and A13 together and superseded their individual confirmation checkpoints. Platform/device and fresh-release-build gates remain open.
 
-Audit: [second audit with reproductions and evidence](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/SECOND_MOBILE_BUG_AUDIT.md>).
-Repository: `C:\Users\HP OFFICIAL\Desktop\app\TurboSave\MOBILE APP`.
+Audit: [second audit with reproductions and evidence](../../SECOND_MOBILE_BUG_AUDIT.md).
+Repository: the Android project in this monorepo.
 
 ---
 
@@ -68,7 +66,7 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 
 ### Session 1: A1 — cancellation/completion race
 
-**Files:** [lib/providers/download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>); [Dart audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>).
+**Files:** [lib/providers/download_provider.dart](../../lib/providers/download_provider.dart); [Dart audit tests](../../test/second_audit_test.dart).
 **Callers to check:** polling/completion, cancelTask, retryTask, persisted queue/Library, Activity cancel action.
 
 - Run the existing cancellation race reproduction.
@@ -80,13 +78,13 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Focused command:** `flutter test --no-pub test/second_audit_test.dart --plain-name "cancelling during a completion query must not leave the deleted file in Library"`.
 **Commit:** `fix: reconcile cancellation with completion snapshots`.
 
-**Completed 30 October 2026:** original reproduction and eight new cancellation tests pass. Full Flutter: 52 passed, seven unchanged failures belonging to other audit IDs. Maintained-source analysis is clean. [Repair report](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-10-30-a1-cancellation-repair.md>).
+**Completed 30 October 2026:** original reproduction and eight new cancellation tests pass. Full Flutter: 52 passed, seven unchanged failures belonging to other audit IDs. Maintained-source analysis is clean. [Repair report](../reports/2026-10-30-a1-cancellation-repair.md).
 
 **Git deviation:** the repository has no initial commit and the existing source is untracked. A1 is preserved as a before-file and validated patch on `fix/a1-cancellation-race`; no partial initial commit or push was made. A proper initial baseline is needed for the normal per-finding commit workflow. Physical-device verification remains pending.
 
 ### Session 2: A2 — malformed settings
 
-**Files:** [lib/providers/download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>), [lib/main.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/main.dart>); [Dart audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>); add a startup test if needed.
+**Files:** [lib/providers/download_provider.dart](../../lib/providers/download_provider.dart), [lib/main.dart](../../lib/main.dart); [Dart audit tests](../../test/second_audit_test.dart); add a startup test if needed.
 
 - Reproduce wrong-type wifi_only and onboarding settings.
 - Check raw preference types before typed reads, use existing defaults for only the invalid setting, and log/report recoverable state errors.
@@ -97,7 +95,7 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Focused command:** `flutter test --no-pub test/second_audit_test.dart --plain-name "one malformed saved setting should not prevent download initialization"`.
 **Commit:** `fix: recover safely from malformed saved settings`.
 
-**Completed 30 October 2026:** the original A2 reproduction and 17 new recovery tests pass, including actual startup/onboarding, wrong-type settings, valid history and retained queue/Library records. Full Flutter: 70 passed, six unchanged failures belonging to other IDs. Maintained-source analysis is clean. Added a shared saved-preference reader and separate tests; existing tests are unchanged. [Repair report](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-10-30-a2-saved-settings-repair.md>).
+**Completed 30 October 2026:** the original A2 reproduction and 17 new recovery tests pass, including actual startup/onboarding, wrong-type settings, valid history and retained queue/Library records. Full Flutter: 70 passed, six unchanged failures belonging to other IDs. Maintained-source analysis is clean. Added a shared saved-preference reader and separate tests; existing tests are unchanged. [Repair report](../reports/2026-10-30-a2-saved-settings-repair.md).
 
 **Git/device status:** as with A1, no partial initial commit was made in the unborn repository. A validated source/test patch and before-files are preserved on `fix/a2-saved-settings`. Phone/storage-backend verification and APK builds remain pending.
 
@@ -105,7 +103,7 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 
 ### Session 3: A11 — prove and bound resource use
 
-**Files:** [android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt>), [android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt>), [android/app/src/main/python/media_extractor.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/python/media_extractor.py>); [android/app/src/test/kotlin/com/turbosave/videodownloader/PublicMediaProbeTest.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/test/kotlin/com/turbosave/videodownloader/PublicMediaProbeTest.kt>); new isolated Python resource tests if needed.
+**Files:** [android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/PublicMediaProbe.kt), [android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt), [android/app/src/main/python/media_extractor.py](../../android/app/src/main/python/media_extractor.py); [android/app/src/test/kotlin/com/turbosave/videodownloader/PublicMediaProbeTest.kt](../../android/app/src/test/kotlin/com/turbosave/videodownloader/PublicMediaProbeTest.kt); new isolated Python resource tests if needed.
 
 - First reproduce slow continuous reads, oversized metadata and repeated validation using fake clocks/streams or a controlled test transport. Avoid flaky tests that wait for real minute-long timeouts.
 - Enforce an overall operation budget, including body reads, redirects, address attempts and format validation. Use the existing 65-second extraction target as the initial deadline; explicitly record the native operation limit.
@@ -117,7 +115,7 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Checks:** full native JVM and Python suites plus Flutter lifecycle tests.
 **Commit:** `fix: bound media inspection resource use`.
 
-**Completed 30 October 2026:** the risk was reproduced with controlled extraction tests. Added a shared native/Python time budget, socket deadlines, bounded DNS helpers and metadata read/decompression limits. All 28 new resource tests pass (7 JVM, 21 Python); real native HTTPS and installed yt-dlp transport checks pass. Full suites: Flutter 70 passed/6 unchanged failures, JVM 21 passed/2 A4 failures, Python 27 passed/1 A3 failure. Dart analysis is clean. [Repair report and limits](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-10-30-a11-network-resource-repair.md>).
+**Completed 30 October 2026:** the risk was reproduced with controlled extraction tests. Added a shared native/Python time budget, socket deadlines, bounded DNS helpers and metadata read/decompression limits. All 28 new resource tests pass (7 JVM, 21 Python); real native HTTPS and installed yt-dlp transport checks pass. Full suites: Flutter 70 passed/6 unchanged failures, JVM 21 passed/2 A4 failures, Python 27 passed/1 A3 failure. Dart analysis is clean. [Repair report and limits](../reports/2026-10-30-a11-network-resource-repair.md).
 
 **Limits/Git:** OS DNS calls and arbitrary CPU-bound parser work cannot be forcibly terminated; lookup capacity is bounded and I/O is closed on expiry. No device battery/RAM proof or release APK was produced. With the repository still unborn, a validated source/test patch is preserved on `fix/a11-network-budgets`; no partial initial commit or push was made.
 
@@ -125,7 +123,7 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 
 ### Session 4: A3 — missing codec metadata
 
-**Files:** [android/app/src/main/python/media_extractor.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/python/media_extractor.py>); [test/second_extractor_audit_test.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_extractor_audit_test.py>); [test/extractor_policy_test.py](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/extractor_policy_test.py>) remains unchanged.
+**Files:** [android/app/src/main/python/media_extractor.py](../../android/app/src/main/python/media_extractor.py); [test/second_extractor_audit_test.py](../../test/second_extractor_audit_test.py); [test/extractor_policy_test.py](../../test/extractor_policy_test.py) remains unchanged.
 
 - Reproduce the GenericIE HTML5 format shape from the audit.
 - Distinguish unknown codecs from explicitly absent tracks. Establish a safe way to identify supported complete files using the existing extractor/probe pipeline.
@@ -136,11 +134,11 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Focused command:** `python -m unittest discover -s test -p 'second_extractor_audit_test.py' -v`.
 **Commit:** `fix: handle unknown codec metadata for complete media`.
 
-**Completed 30 October 2026:** the original HTML5 reproduction and 12 new Python regression tests pass. Ordinary standalone MP4/WebM/MOV/MKV files with both codecs unreported are retained and labelled **Sound unverified**; explicit silent tracks and uncertain manifest/fragment streams stay rejected. Known complete formats take priority over uncertain duplicates. Full Python: 40 passed. Full Flutter: 73 passed, the same six failures belonging to other IDs. Maintained-source analysis is clean. Installed yt-dlp HTML5/transport checks pass, and a host-side live probe confirms video and audio in the Blender fixture. This fallback does not prove sound in every unknown file. Existing tests and dependencies are unchanged. [Repair report and limits](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-10-30-a3-codec-metadata-repair.md>).
+**Completed 30 October 2026:** the original HTML5 reproduction and 12 new Python regression tests pass. Ordinary standalone MP4/WebM/MOV/MKV files with both codecs unreported are retained and labelled **Sound unverified**; explicit silent tracks and uncertain manifest/fragment streams stay rejected. Known complete formats take priority over uncertain duplicates. Full Python: 40 passed. Full Flutter: 73 passed, the same six failures belonging to other IDs. Maintained-source analysis is clean. Installed yt-dlp HTML5/transport checks pass, and a host-side live probe confirms video and audio in the Blender fixture. This fallback does not prove sound in every unknown file. Existing tests and dependencies are unchanged. [Repair report and limits](../reports/2026-10-30-a3-codec-metadata-repair.md).
 
 ### Session 5: A4 — signature false negatives
 
-**Files:** [android/app/src/main/kotlin/com/turbosave/videodownloader/MediaSignatures.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MediaSignatures.kt>); [native media audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/test/kotlin/com/turbosave/videodownloader/SecondMediaAuditTest.kt>); generated fixtures in [audit media fixtures](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/second-audit-media>).
+**Files:** [android/app/src/main/kotlin/com/turbosave/videodownloader/MediaSignatures.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MediaSignatures.kt); [native media audit tests](../../android/app/src/test/kotlin/com/turbosave/videodownloader/SecondMediaAuditTest.kt); generated fixtures in audit media fixtures (historical reference, not in the repository).
 
 - Keep both failing reproductions.
 - Parse permitted leading MP4 boxes within explicit byte/box-count limits; recognise RF64/WAVE structurally.
@@ -151,11 +149,11 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Focused check:** native `SecondMediaAuditTest`; then the full native suite.
 **Commit:** `fix: recognise valid padded MP4 and RF64 containers`.
 
-**Completed locally 30 October 2026:** both original failure tests now pass unchanged. Added a bounded MP4 box walk (512 bytes, at most 16 boxes) and RF64/WAVE prefix recognition. The independently generated MP4 and RF64 fixtures pass the actual reader and decode successfully with host FFmpeg. All 15 new bounds/fixture/fuzz tests pass, including 20,000 random/mutated header checks with no exceptions/timeouts. Full JVM: 51 passed, none skipped, including the live preflight probe. Full Flutter: 85 passed, six unchanged failures for other IDs. Python: 40 passed. Maintained-source analysis is clean. Only MediaSignatures.kt changed in the existing production code; existing tests and dependencies are unchanged. No APK or physical-device test, and the user's specific failing URL was not supplied. [Repair report and limits](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-10-30-a4-media-signatures-repair.md>).
+**Completed locally 30 October 2026:** both original failure tests now pass unchanged. Added a bounded MP4 box walk (512 bytes, at most 16 boxes) and RF64/WAVE prefix recognition. The independently generated MP4 and RF64 fixtures pass the actual reader and decode successfully with host FFmpeg. All 15 new bounds/fixture/fuzz tests pass, including 20,000 random/mutated header checks with no exceptions/timeouts. Full JVM: 51 passed, none skipped, including the live preflight probe. Full Flutter: 85 passed, six unchanged failures for other IDs. Python: 40 passed. Maintained-source analysis is clean. Only MediaSignatures.kt changed in the existing production code; existing tests and dependencies are unchanged. No APK or physical-device test, and the user's specific failing URL was not supplied. [Repair report and limits](../reports/2026-10-30-a4-media-signatures-repair.md).
 
 ### Session 6: A7 — preserve media kind
 
-**Files:** [lib/providers/download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>), [lib/models/format_option.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/models/format_option.dart>) if necessary; [Dart audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>).
+**Files:** [lib/providers/download_provider.dart](../../lib/providers/download_provider.dart), [lib/models/format_option.dart](../../lib/models/format_option.dart) if necessary; [Dart audit tests](../../test/second_audit_test.dart).
 **Callers:** task serialization/restoration, openFile, share action, native MIME validation.
 
 - Persist the audio-only flag and keep backward-compatible inference for records that lack it.
@@ -166,13 +164,13 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Focused command:** `flutter test --no-pub test/second_audit_test.dart --plain-name "audio-only MP4 should open with an audio MIME type"`.
 **Commit:** `fix: preserve audio kind across saved tasks and file actions`.
 
-**Completed locally 1 November 2026:** saved queue and Library records now preserve the audio-only flag, and Open/Share select MIME using kind and container. Old records retain extension inference. The existing A7 reproduction and all 16 new persistence/action tests pass; existing tests/dependencies are unchanged. Full Flutter: 102 passed, five unchanged failures belonging to other IDs. Python: 40 passed. Maintained-source analysis is clean. The full JVM run passed 50 tests with one live-network TLS timeout; a separate retry also timed out, so the external native check remains unverified and the native suite is not fully green. See the [repair report and evidence](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-11-01-a7-audio-kind-repair.md>). No APK build/installation or device playback/share test. The unborn Git repository still uses a before-file and validated patch rather than a partial initial commit.
+**Completed locally 1 November 2026:** saved queue and Library records now preserve the audio-only flag, and Open/Share select MIME using kind and container. Old records retain extension inference. The existing A7 reproduction and all 16 new persistence/action tests pass; existing tests/dependencies are unchanged. Full Flutter: 102 passed, five unchanged failures belonging to other IDs. Python: 40 passed. Maintained-source analysis is clean. The full JVM run passed 50 tests with one live-network TLS timeout; a separate retry also timed out, so the external native check remains unverified and the native suite is not fully green. See the [repair report and evidence](../reports/2026-11-01-a7-audio-kind-repair.md). No APK build/installation or device playback/share test. The unborn Git repository still uses a before-file and validated patch rather than a partial initial commit.
 
 ## Stage 4 — reliable interaction
 
 ### Session 7: A5 — preserve Home input
 
-**Files:** [lib/screens/main_navigation_screen.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/main_navigation_screen.dart>), [lib/screens/downloader_screen.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/downloader_screen.dart>); [Dart audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>).
+**Files:** [lib/screens/main_navigation_screen.dart](../../lib/screens/main_navigation_screen.dart), [lib/screens/downloader_screen.dart](../../lib/screens/downloader_screen.dart); [Dart audit tests](../../test/second_audit_test.dart).
 
 - Keep the draft URL in the existing navigation/state owner and restore it when Home remounts.
 - Avoid retaining every hidden screen solely to preserve one text field; keep the existing hidden-tab efficiency.
@@ -182,11 +180,11 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Focused command:** `flutter test --no-pub test/second_audit_test.dart --plain-name "Home should preserve the typed link across tab changes"`.
 **Commit:** `fix: preserve the Home link draft across tabs`.
 
-**Completed locally 1 November 2026:** the navigation screen owns the draft string; Home restores/reports it while hidden screens still unmount. Typing, paste, sample/recent links, edited/cleared shared links and new shares use that same draft. The original A5 reproduction and all eight new regression tests pass, including phone/wide navigation and repeated shares. Full Flutter: 111 passed, four unchanged failures for other IDs. Maintained-source analysis is clean; existing tests and dependencies are unchanged. No disk persistence, native/Python change, APK build/installation or physical-device verification. Before-files and a validated patch preserve this repair in the unborn repository. [Repair report and verification limits](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-11-01-a5-home-draft-repair.md>).
+**Completed locally 1 November 2026:** the navigation screen owns the draft string; Home restores/reports it while hidden screens still unmount. Typing, paste, sample/recent links, edited/cleared shared links and new shares use that same draft. The original A5 reproduction and all eight new regression tests pass, including phone/wide navigation and repeated shares. Full Flutter: 111 passed, four unchanged failures for other IDs. Maintained-source analysis is clean; existing tests and dependencies are unchanged. No disk persistence, native/Python change, APK build/installation or physical-device verification. Before-files and a validated patch preserve this repair in the unborn repository. [Repair report and verification limits](../reports/2026-11-01-a5-home-draft-repair.md).
 
 ### Session 8: A6 — retry acknowledgements
 
-**Files:** [lib/services/shared_link_service.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/shared_link_service.dart>); [Dart audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>); native inbox contract in [android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt>).
+**Files:** [lib/services/shared_link_service.dart](../../lib/services/shared_link_service.dart); [Dart audit tests](../../test/second_audit_test.dart); native inbox contract in [android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt).
 
 - Separate already-handled links from acknowledgements still waiting to succeed.
 - Retry only the acknowledgement on resume; do not refetch/reopen the same share.
@@ -196,11 +194,11 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Focused command:** `flutter test --no-pub test/second_audit_test.dart --plain-name "failed native share acknowledgement must be retried on resume"`.
 **Commit:** `fix: retry failed share acknowledgements without replay`.
 
-**Completed locally 1 November 2026:** separate bounded pending-acknowledgement state retries failed native acknowledgement without handling the link again. Attempts serialize and stop after success/disposal; errors are logged. Original reproduction and new repeated-failure, ordering, duplicate, missing-plugin and disposal cases pass. Durable exactly-once delivery across process death is not claimed. See the [combined repair report](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-11-01-remaining-audit-repairs.md>).
+**Completed locally 1 November 2026:** separate bounded pending-acknowledgement state retries failed native acknowledgement without handling the link again. Attempts serialize and stop after success/disposal; errors are logged. Original reproduction and new repeated-failure, ordering, duplicate, missing-plugin and disposal cases pass. Durable exactly-once delivery across process death is not claimed. See the [combined repair report](../reports/2026-11-01-remaining-audit-repairs.md).
 
 ### Session 9: A8 — preserve literal URLs
 
-**Files:** [lib/services/shared_link_service.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/shared_link_service.dart>); [Dart audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>); existing share/policy tests.
+**Files:** [lib/services/shared_link_service.dart](../../lib/services/shared_link_service.dart); [Dart audit tests](../../test/second_audit_test.dart); existing share/policy tests.
 
 - Preserve meaningful punctuation in a literal URL. Define surrounding-prose handling explicitly rather than stripping every matching final character.
 - Add tests for query/path punctuation, balanced parentheses, prose wrappers and multiple URLs.
@@ -214,7 +212,7 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 
 ### Session 10: A9 — name the primary action
 
-**Files:** [lib/screens/downloader_screen.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/downloader_screen.dart>); [Dart audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>).
+**Files:** [lib/screens/downloader_screen.dart](../../lib/screens/downloader_screen.dart); [Dart audit tests](../../test/second_audit_test.dart).
 
 - Add one clear accessible action name, such as “Fetch video details”, using existing Flutter semantics/tooltip APIs.
 - Cover loading/disabled behavior and avoid duplicate spoken labels.
@@ -228,7 +226,7 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 
 ### Session 11: A10 — toggle the visible theme
 
-**Files:** [lib/providers/download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>), [lib/screens/downloader_screen.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/screens/downloader_screen.dart>) if needed for current brightness; [Dart audit tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/second_audit_test.dart>).
+**Files:** [lib/providers/download_provider.dart](../../lib/providers/download_provider.dart), [lib/screens/downloader_screen.dart](../../lib/screens/downloader_screen.dart) if needed for current brightness; [Dart audit tests](../../test/second_audit_test.dart).
 
 - Resolve System against current platform brightness before selecting the opposite theme.
 - Keep Settings' System option and preference persistence.
@@ -244,7 +242,7 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 
 ### Session 12: A12 — bounded native bookkeeping
 
-**Files:** [android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt>), [lib/services/android_download_service.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/android_download_service.dart>), [lib/providers/download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>); new focused native tests and Dart bridge tests if needed.
+**Files:** [android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MainActivity.kt), [lib/services/android_download_service.dart](../../lib/services/android_download_service.dart), [lib/providers/download_provider.dart](../../lib/providers/download_provider.dart); new focused native tests and Dart bridge tests if needed.
 
 - First reproduce bookkeeping growth and count DownloadManager lookups for opening a retained file.
 - Pass/verify the known task ID with its content URI instead of scanning every historical transfer. A supplied ID alone must not establish ownership.
@@ -255,11 +253,11 @@ A11 and A12 started as code-review risks. Write deterministic reproductions befo
 **Checks:** full native suite, bridge/persistence tests, then a measured device history scenario.
 **Commit:** `fix: reconcile native ownership metadata and avoid history scans`.
 
-**Completed locally 30 October 2026:** reproduced the old growth/scan algorithms with a source-checked synthetic model, then added ownership reconciliation after durable Dart saves and on startup. Removed Library metadata and cached verification are pruned without deleting physical files. Active and unacknowledged accepted jobs are preserved, including across native-state restart. Open/share validate the supplied owned ID and its exact Android URI instead of scanning history. All 13 new JVM and 12 new Dart checks passed twice. Both final Flutter runs: 85 passed, the same six existing failures. JVM runs: 34 passed/2 A4 failures, then 33 passed/2 A4 failures plus an external DNS failure; the live probe passed on retry. Python 40 passed; maintained-source analysis clean. Existing tests/dependencies unchanged. No connected Android device, APK build or installation; the physical-device history/performance gate remains pending. [Repair report and limits](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/reports/2026-10-30-a12-native-records-repair.md>).
+**Completed locally 30 October 2026:** reproduced the old growth/scan algorithms with a source-checked synthetic model, then added ownership reconciliation after durable Dart saves and on startup. Removed Library metadata and cached verification are pruned without deleting physical files. Active and unacknowledged accepted jobs are preserved, including across native-state restart. Open/share validate the supplied owned ID and its exact Android URI instead of scanning history. All 13 new JVM and 12 new Dart checks passed twice. Both final Flutter runs: 85 passed, the same six existing failures. JVM runs: 34 passed/2 A4 failures, then 33 passed/2 A4 failures plus an external DNS failure; the live probe passed on retry. Python 40 passed; maintained-source analysis clean. Existing tests/dependencies unchanged. No connected Android device, APK build or installation; the physical-device history/performance gate remains pending. [Repair report and limits](../reports/2026-10-30-a12-native-records-repair.md).
 
 ### Session 13: A13 — whole-folder analysis
 
-**Files:** [analysis_options.yaml](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/analysis_options.yaml>) only, unless inspection identifies a different archive boundary.
+**Files:** [analysis_options.yaml](../../analysis_options.yaml) only, unless inspection identifies a different archive boundary.
 
 - Reproduce the 35 diagnostics and confirm all originate in the historical private backup.
 - Exclude only the archived backup path. Do not exclude maintained app code or tests; do not delete the backup.
@@ -307,11 +305,11 @@ The existing native live-network smoke test is opt-in with `TURBOSAVE_LIVE_PROBE
 Do this after the repair sessions, using a release candidate of both editions. Build/install only when implementation reaches this stage and is authorized; this planning request does not install anything.
 
 - **Automated gate:** Flutter/Python/native suites pass with no unexplained failures; current and whole-folder analysis pass. Confirm the Open edition policy separately as well as Restricted behavior.
-- **Build gate:** use [existing APK build script](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/scripts/build-apks.ps1>) for both editions after checking its versioned filenames against the intended release version. Preserve signing identity and increment version code for an update; verify signatures, ARM32/ARM64 contents and 16 KiB alignment. No new “ready” claim from old APKs.
+- **Build gate:** use [existing APK build script](../../scripts/build-apks.ps1) for both editions after checking its versioned filenames against the intended release version. Preserve signing identity and increment version code for an update; verify signatures, ARM32/ARM64 contents and 16 KiB alignment. No new “ready” claim from old APKs.
 - **Device gate:** physical ARM32 and ARM64 devices; fresh install and update; cold/warm share; permission rejection/retry on applicable older Android; valid video and audio; playback/share; cancelled/completed timing; app background/lock/process kill; Wi-Fi loss/recovery; low storage. No destructive reset of existing user downloads.
 - **Resource gate:** use a fixed harmless media workload; record idle/background CPU, network activity, peak memory, wake-lock behavior and storage before/after on the same device. Compare measurements against the unmodified baseline when available; do not claim battery optimization from mock tests.
 - **Soak gate:** at least 24 hours of controlled idle/background use with several scripted downloads and resume/restart checks. Record device/OS, workload and failures. A clean soak is evidence for that workload, not a guarantee of all-day battery life or universal site support.
-- **Documentation gate:** update [REPAIR_REPORT.md](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/REPAIR_REPORT.md>) and [RELEASE_READINESS.md](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/RELEASE_READINESS.md>) so previous “findings repaired” wording is scoped to the correct milestone. Record the new audit resolutions, current test output and every remaining device/provider limitation.
+- **Documentation gate:** update [REPAIR_REPORT.md](../../REPAIR_REPORT.md) and [RELEASE_READINESS.md](../../RELEASE_READINESS.md) so previous “findings repaired” wording is scoped to the correct milestone. Record the new audit resolutions, current test output and every remaining device/provider limitation.
 - **Publication gate:** treat store policy, developer/business details and distribution requirements as separate checks. Domain blocking and green tests do not establish store approval.
 
 If a test fails, return to the matching finding in its own session. Roll back only that repair's commit if necessary; preserve prior verified fixes.

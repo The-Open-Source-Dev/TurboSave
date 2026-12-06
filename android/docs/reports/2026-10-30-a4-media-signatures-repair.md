@@ -48,25 +48,25 @@ Native command: `android/gradlew.bat -p android :app:testRestrictedDebugUnitTest
 
 ## Files changed
 
-- [MediaSignatures.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/main/kotlin/com/turbosave/videodownloader/MediaSignatures.kt>) — shared prefix constant, bounded MP4 box inspection and RF64 recognition.
-- [Roadmap](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/plans/2026-10-30-mobile-bug-fixing-roadmap.md>) — A4 progress and next checkpoint.
+- [MediaSignatures.kt](../../android/app/src/main/kotlin/com/turbosave/videodownloader/MediaSignatures.kt) — shared prefix constant, bounded MP4 box inspection and RF64 recognition.
+- [Roadmap](../plans/2026-10-30-mobile-bug-fixing-roadmap.md) — A4 progress and next checkpoint.
 
 Added:
 
-- [MediaSignatureBoundsTest.kt](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/test/kotlin/com/turbosave/videodownloader/MediaSignatureBoundsTest.kt>).
-- [Generated MP4 fixture](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/test/resources/media-signatures/leading-free.mp4>) and [generated RF64/WAV fixture](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/android/app/src/test/resources/media-signatures/rf64.wav>), about 11.5 KB combined, used only by JVM tests.
+- [MediaSignatureBoundsTest.kt](../../android/app/src/test/kotlin/com/turbosave/videodownloader/MediaSignatureBoundsTest.kt).
+- [Generated MP4 fixture](../../android/app/src/test/resources/media-signatures/leading-free.mp4) and [generated RF64/WAV fixture](../../android/app/src/test/resources/media-signatures/rf64.wav), about 11.5 KB combined, used only by JVM tests.
 - This report and the A4 recovery evidence.
 
 ## Evidence and Git
 
 Local branch: `fix/a4-media-signatures`. The repository still has no initial commit. No partial initial commit, push, deployment or installation was made. The before-file and validated four-file source/test/fixture patch preserve this repair relative to A12.
 
-- [Reviewable text/binary patch](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-signatures/repair.patch>), validated with `git apply --reverse --check`.
-- [Integrity and test comparison](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-signatures/verification.json>).
-- [Original failures](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-signatures/native-before.log>) and [new-test failing-before results](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-signatures/native-new-red.log>).
-- [Focused native checks](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-signatures/native-focused.log>) and [full native suite](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-native-full.log>), with saved XML snapshots.
-- [Independent fixture decode/hash results](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-signatures/fixtures.json>).
-- [Flutter suite](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-flutter.log>), [Python suite](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-python.log>) and [maintained-source analysis](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a4-analysis.log>).
+- Reviewable text/binary patch (historical reference, not in the repository), validated with `git apply --reverse --check`.
+- Integrity and test comparison (historical reference, not in the repository).
+- Original failures (historical reference, not in the repository) and new-test failing-before results (historical reference, not in the repository).
+- Focused native checks (historical reference, not in the repository) and full native suite (historical reference, not in the repository), with saved XML snapshots.
+- Independent fixture decode/hash results (historical reference, not in the repository).
+- Flutter suite (historical reference, not in the repository), Python suite (historical reference, not in the repository) and maintained-source analysis (historical reference, not in the repository).
 
 ## Limits and next checkpoint
 

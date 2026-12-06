@@ -1,13 +1,13 @@
 # A2 repair — malformed saved settings and startup
 
-Date: 30 October 2026. Scope: **A2 only** from [the second mobile audit](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/SECOND_MOBILE_BUG_AUDIT.md>).
+Date: 30 October 2026. Scope: **A2 only** from [the second mobile audit](../../SECOND_MOBILE_BUG_AUDIT.md).
 Status: verified in local automated tests. A1 remains intact; other findings await separate approval.
 
 ## What changed
 
-- [New shared preference reader](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/saved_preferences.dart:5>) checks raw value types before returning booleans or strings. It validates every history-list item and copies valid string lists, including broadly typed lists received from storage.
-- [Startup onboarding read](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/main.dart:25>) now treats missing or invalid onboarding values as incomplete instead of throwing before runApp.
-- [Provider restoration](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart:139>) uses the same checks for theme, Wi-Fi-only, history, website icons, recent links and queue/Library containers.
+- [New shared preference reader](../../lib/services/saved_preferences.dart) checks raw value types before returning booleans or strings. It validates every history-list item and copies valid string lists, including broadly typed lists received from storage.
+- [Startup onboarding read](../../lib/main.dart) now treats missing or invalid onboarding values as incomplete instead of throwing before runApp.
+- [Provider restoration](../../lib/providers/download_provider.dart) uses the same checks for theme, Wi-Fi-only, history, website icons, recent links and queue/Library containers.
 - Invalid settings use their existing defaults. A damaged queue or Library container does not hide the other valid collection. Existing per-record validation remains in place.
 - Recovery diagnostics include internal preference keys only. They do not include saved values, media URLs, JSON payloads or exception messages containing those values.
 
@@ -27,7 +27,7 @@ DownloadProvider._restoreState
 
 The new startup tests also reproduced the same problem before runApp for a string at the onboarding boolean key.
 
-Added [17 separate recovery tests](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/saved_settings_recovery_test.dart>):
+Added [17 separate recovery tests](../../test/saved_settings_recovery_test.dart):
 
 - Valid settings, queued tasks and Library records are preserved.
 - Wrong-type theme and existing unknown-theme fallback.
@@ -70,15 +70,15 @@ The full Flutter run preceded removal of one redundant import from the new test 
 
 Modified existing application files:
 
-- [main.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/main.dart>).
-- [download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>).
+- [main.dart](../../lib/main.dart).
+- [download_provider.dart](../../lib/providers/download_provider.dart).
 
 Added application/test files:
 
-- [saved_preferences.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/services/saved_preferences.dart>).
-- [saved_settings_recovery_test.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/saved_settings_recovery_test.dart>).
+- [saved_preferences.dart](../../lib/services/saved_preferences.dart).
+- [saved_settings_recovery_test.dart](../../test/saved_settings_recovery_test.dart).
 
-Also added this report and verification evidence, and updated [the roadmap](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/plans/2026-10-30-mobile-bug-fixing-roadmap.md>).
+Also added this report and verification evidence, and updated [the roadmap](../plans/2026-10-30-mobile-bug-fixing-roadmap.md).
 
 SHA-256 comparison of **62 pre-existing source/test/configuration files** found only main.dart and download_provider.dart changed. Existing test files, including A1's cancellation tests, dependency declarations/lockfile, native code and policy files retain their prior hashes.
 
@@ -88,17 +88,17 @@ Work is on the local branch `fix/a2-saved-settings`. The repository still has no
 
 A2 is preserved relative to the already-repaired A1 state:
 
-- [Main before A2](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a2-saved-settings/main.before.dart>).
-- [Provider before A2, including A1](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a2-saved-settings/download_provider.before.dart>).
-- [A2 source/test patch](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a2-saved-settings/repair.patch>), validated with `git apply --reverse --check`.
-- [Source integrity and failure-name comparison](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a2-saved-settings/verification.json>).
+- Main before A2 (historical reference, not in the repository).
+- Provider before A2, including A1 (historical reference, not in the repository).
+- A2 source/test patch (historical reference, not in the repository), validated with `git apply --reverse --check`.
+- Source integrity and failure-name comparison (historical reference, not in the repository).
 
 Logs:
 
-- [Original A2 reproduction before repair](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a2-before.log>).
-- [17 recovery tests after repair](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a2-new-tests-after.log>).
-- [Full Flutter results](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a2-full-flutter.log>).
-- [Maintained-source analysis](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a2-analysis.log>).
+- Original A2 reproduction before repair (historical reference, not in the repository).
+- 17 recovery tests after repair (historical reference, not in the repository).
+- Full Flutter results (historical reference, not in the repository).
+- Maintained-source analysis (historical reference, not in the repository).
 
 ## Not verified
 

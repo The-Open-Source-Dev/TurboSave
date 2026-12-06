@@ -51,9 +51,9 @@ Native command: `android/gradlew.bat -p android :app:testRestrictedDebugUnitTest
 
 ## Files and evidence
 
-- Changed [download_provider.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/lib/providers/download_provider.dart>) and the [roadmap](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/docs/plans/2026-10-30-mobile-bug-fixing-roadmap.md>).
-- Added [audio_kind_persistence_test.dart](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/test/audio_kind_persistence_test.dart>) and this report.
-- [Recovery evidence](<C:/Users/HP OFFICIAL/Desktop/app/TurboSave/MOBILE APP/_recovery/a7-audio>): before-source copy, original/new failing-before logs, focused results, Flutter/Python/native logs, native XML snapshots, analysis and integrity results. The repair patch contains only the source change and new test file.
+- Changed [download_provider.dart](../../lib/providers/download_provider.dart) and the [roadmap](../plans/2026-10-30-mobile-bug-fixing-roadmap.md).
+- Added [audio_kind_persistence_test.dart](../../test/audio_kind_persistence_test.dart) and this report.
+- Recovery evidence (historical reference, not in the repository): before-source copy, original/new failing-before logs, focused results, Flutter/Python/native logs, native XML snapshots, analysis and integrity results. The repair patch contains only the source change and new test file.
 
 SHA-256 comparison of 80 pre-existing maintained source/test/configuration files found only `download_provider.dart` changed. Existing tests, native/Python code and dependency files are unchanged.
 

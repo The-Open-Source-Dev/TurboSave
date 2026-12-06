@@ -29,7 +29,7 @@ file has its original Kernel offset, URI, byte count and SHA-256 recorded in
   package paths, font usage and bundled assets. `flutter pub get --offline`
   generated a **new** lockfile. All 29 package versions visible in the original
   Kernel agree with the resolved versions.
-- `analysis_options.yaml`, `.gitignore`, `instructions.txt` and this report are
+- `analysis_options.yaml`, `.gitignore` and this report are
   new recovery support files; the originals were not available.
 - `_recovery/native-decompiled/MainActivity.java`: readable Java reconstructed
   from the original compiled Kotlin Android activity. **One method is unresolved**:
