@@ -13,18 +13,22 @@ import { assertTrustedSender,isTrustedUiUrl } from './trusted-frame.mjs';
 import {UpdateService} from './updates.mjs';
 import {diagnosticReport} from './diagnostics.mjs';
 import {YouTubeSession,firefoxProfiles} from './youtube-session.mjs';
+import {cleanupInstallerDirectory,cleanupStaleInstallers} from './installer-staging.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 if(process.platform==='win32')app.setAppUserModelId(APP_ID);
-const smoke=process.argv.includes('--smoke-test');
-const workflowTest=process.argv.includes('--workflow-test');
-const duplicateSmoke=process.argv.includes('--duplicate-self-test');
-const ipcSmoke=process.argv.includes('--ipc-self-test');
-const detailsSmoke=process.argv.includes('--details-self-test');
-const reliabilitySmoke=process.argv.includes('--reliability-self-test');
-const experienceSmoke=process.argv.includes('--experience-self-test');
-const betaSmoke=process.argv.includes('--beta-self-test');
-const youtubeSmoke=process.argv.includes('--youtube-self-test');
-const setupSmoke=process.argv.includes('--setup-self-test');
+const selfTestsEnabled=!app.isPackaged||(JSON.parse(readFileSync(path.join(root,'package.json'),'utf8')).turbosavePackagedSelfTests===true);
+const selfTest=flag=>selfTestsEnabled&&process.argv.includes(flag);
+const smoke=selfTest('--smoke-test');
+const workflowTest=selfTest('--workflow-test');
+const duplicateSmoke=selfTest('--duplicate-self-test');
+const ipcSmoke=selfTest('--ipc-self-test');
+const detailsSmoke=selfTest('--details-self-test');
+const reliabilitySmoke=selfTest('--reliability-self-test');
+const experienceSmoke=selfTest('--experience-self-test');
+const betaSmoke=selfTest('--beta-self-test');
+const youtubeSmoke=selfTest('--youtube-self-test');
+const setupSmoke=selfTest('--setup-self-test');
+const testLaunch=smoke||workflowTest||duplicateSmoke||ipcSmoke||detailsSmoke||reliabilitySmoke||experienceSmoke||betaSmoke||youtubeSmoke||setupSmoke;
 const setupProfile=process.env.TURBOSAVE_SETUP_TEST_PROFILE;
 if(setupSmoke||(ipcSmoke&&/^turbosave-setup-test-[a-f0-9-]{36}$/i.test(setupProfile||'')))app.setPath('userData',path.join(os.tmpdir(),/^turbosave-setup-test-[a-f0-9-]{36}$/i.test(setupProfile||'')?setupProfile:`turbosave-setup-test-${randomUUID()}`));
 else if(smoke||workflowTest||duplicateSmoke||ipcSmoke||detailsSmoke||reliabilitySmoke||experienceSmoke||betaSmoke||youtubeSmoke)app.setPath('userData',path.join(os.tmpdir(),`turbosave-${youtubeSmoke?'youtube-test':betaSmoke?'beta-test':experienceSmoke?'experience-test':reliabilitySmoke?'reliability-test':detailsSmoke?'details-test':ipcSmoke?'ipc-test':duplicateSmoke?'duplicate-test':smoke?'smoke':'workflow'}-${randomUUID()}`));
@@ -51,7 +55,7 @@ if(windowsBranding&&app.isPackaged&&!portable)for(const shortcut of [path.join(a
   try{const current=shell.readShortcutLink(shortcut);if(path.resolve(current.target).toLowerCase()===path.resolve(process.execPath).toLowerCase())shell.writeShortcutLink(shortcut,'update',{icon:taskbarIconPath,iconIndex:0,appUserModelId:APP_ID});}catch{}
 }
 engine=new LocalEngine({toolsDir:app.isPackaged?path.join(process.resourcesPath,'tools'):path.join(root,'vendor'),
-  stateDir:app.getPath('userData'),downloadsDir:setupSmoke||smoke||duplicateSmoke||ipcSmoke||detailsSmoke||reliabilitySmoke||experienceSmoke||betaSmoke||youtubeSmoke?path.join(app.getPath('userData'),'downloads'):path.join(app.getPath('downloads'),'TurboSave')});
+  stateDir:app.getPath('userData'),downloadsDir:testLaunch?path.join(app.getPath('userData'),'downloads'):path.join(app.getPath('downloads'),'TurboSave')});
 const firefoxRoot=youtubeSmoke?path.join(app.getPath('userData'),'firefox-fixture'):path.join(app.getPath('appData'),'Mozilla','Firefox');
 const sessionCrypto={available:()=>process.platform==='win32'?safeStorage.isAsyncEncryptionAvailable():Promise.resolve(false),encrypt:value=>safeStorage.encryptStringAsync(value),decrypt:async bytes=>(await safeStorage.decryptStringAsync(bytes)).result};
 engine.youtube=new YouTubeSession({stateDir:engine.stateDir,crypto:sessionCrypto,onChange:()=>engine.changed(),readBrowser:async profile=>{
@@ -166,18 +170,21 @@ handle('updates:install-app',async()=>{
   if(choice.response!==1)return {cancelled:true};
   engine.assertIdleForUpdate();
   engine.maintenance=true;engine.changed();
+  let directory,launched=false;
   try{
     const {name,bytes}=await updates.downloadInstaller(info);
     if(quitting||engine.closing)return {cancelled:true};
-    const directory=await mkdtemp(path.join(engine.stateDir,'app-update-'));
+    directory=await mkdtemp(path.join(engine.stateDir,'app-update-'));
     const installer=path.join(directory,name);
     await writeFile(installer,bytes,{flag:'wx',mode:0o600});
     if(quitting||engine.closing)return {cancelled:true};
     const error=await shell.openPath(installer);
     if(error)throw Error('Windows could not launch the verified installer. Use the release page to install manually.');
+    launched=true;
     app.quit();
     return {launched:true};
   }finally{
+    if(directory&&!launched)await cleanupInstallerDirectory(engine.stateDir,path.basename(directory)).catch(()=>{});
     if(!quitting){engine.maintenance=false;engine.changed();void engine.pump();}
   }
 });
@@ -196,7 +203,7 @@ window.on('close',event=>{if(!quitting&&engine.settings.minimizeToTray&&tray){ev
 app.on('window-all-closed',()=>app.quit());
 app.on('before-quit',event=>{if(quitting)return;event.preventDefault();quitting=true;tray?.destroy();tray=null;engine.close().finally(()=>app.quit());});
 await window.loadFile(uiPath);
-try{await mkdir(engine.stateDir,{recursive:true});await engine.youtube.restore();await engine.init();engine.changed();}catch(error){engine.initializing=false;bootError=error.message;window.webContents.send('state:update',{...engine.snapshot(),bootError});}
+try{await mkdir(engine.stateDir,{recursive:true});if(process.platform==='win32')await cleanupStaleInstallers(engine.stateDir);await engine.youtube.restore();await engine.init();engine.changed();}catch(error){engine.initializing=false;bootError=error.message;window.webContents.send('state:update',{...engine.snapshot(),bootError});}
 if(setupSmoke){
   const neededSetup=updates.needsSetup();
   let error=null;
@@ -213,9 +220,11 @@ if(setupSmoke){
   }catch(problem){error=problem.message;}
   await writeFile(path.join(engine.stateDir,'setup-report.json'),JSON.stringify({ok:!error,error,neededSetup,version:app.getVersion(),packaged:app.isPackaged,engines:engine.versions,onboardingComplete:engine.onboardingComplete,jobs:engine.jobs.length},null,2));
   app.quit();
-}else if(!smoke&&!workflowTest&&!duplicateSmoke&&!ipcSmoke&&!detailsSmoke&&!reliabilitySmoke&&!experienceSmoke&&!betaSmoke&&!youtubeSmoke){
+}else if(!testLaunch){
   void (async()=>{if(!engine.ready&&updates.needsSetup())await updates.repair();await updates.dailyCheck();})().catch(()=>{});
   const daily=setInterval(()=>{void updates.dailyCheck().catch(()=>{});},60*60_000);daily.unref();
+}else if(!ipcSmoke&&app.isPackaged&&updates.needsSetup()){
+  await updates.repair({offlineDirectory:process.env.TURBOSAVE_SETUP_TEST_OFFLINE||undefined});
 }
 if(youtubeSmoke){
   const file=process.env.TURBOSAVE_YOUTUBE_REPORT||path.join(app.getPath('userData'),'youtube-selftest.json'),report={version:app.getVersion(),packaged:app.isPackaged,tests:[]};
@@ -274,11 +283,11 @@ if(smoke){
       const job=engine.jobs.find(j=>j.id===id);report.tests.push({mode,extension:format.extension,status:job.status,filePath:job.filePath,bytes:(await stat(job.filePath)).size});
     }report.ok=true;
   }catch(error){report.ok=false;report.error=error.message;for(const job of engine.jobs.filter(job=>['queued','downloading','processing'].includes(job.status)))await engine.cancel(job.id);}
-  const destination=process.env.TURBOSAVE_SMOKE_REPORT||reportFile;await mkdir(path.dirname(destination),{recursive:true});await writeFile(destination,JSON.stringify(report,null,2));
+  const destination=process.env.TURBOSAVE_SMOKE_REPORT||reportFile;await mkdir(path.dirname(destination),{recursive:true});await writeFile(destination,JSON.stringify(report,null,2));app.quit();
 }
 if(duplicateSmoke){
   const report={version:app.getVersion(),packaged:app.isPackaged,executable:process.execPath,tests:[]};
   try{await engine.finishOnboarding();const {duplicateSelfTest}=await import('./duplicate-selftest.mjs');report.tests=await duplicateSelfTest(engine);report.ok=true;}catch(error){report.ok=false;report.error=error.message;}
-  const file=process.env.TURBOSAVE_DUPLICATE_REPORT||path.join(app.getPath('userData'),'duplicate-selftest.json');await mkdir(path.dirname(file),{recursive:true});await writeFile(file,JSON.stringify(report,null,2));
+  const file=process.env.TURBOSAVE_DUPLICATE_REPORT||path.join(app.getPath('userData'),'duplicate-selftest.json');await mkdir(path.dirname(file),{recursive:true});await writeFile(file,JSON.stringify(report,null,2));app.quit();
 }
-}).catch(error=>{dialog.showErrorBox('TurboSave could not start',error.message||'An application startup error occurred.');app.exit(1);});
+}).catch(error=>{if(testLaunch)console.error(error);else dialog.showErrorBox('TurboSave could not start',error.message||'An application startup error occurred.');app.exit(1);});

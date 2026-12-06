@@ -46,7 +46,7 @@ test('signed release metadata rejects changed bytes, unknown keys, replay and ex
   assert.throws(()=>verifyRelease(bytes,envelope,trust,{repository,version,now:now+2*86400000}),/expired/);
 });
 test('diagnostic export cannot include links, paths, titles, credentials or arbitrary errors',()=>{
-  const secret='SENSITIVE_PRIVATE_VALUE',engine={settings:{dailyEngineChecks:true,releaseRepo:secret},versions:{'yt-dlp':'2026.10.26',ffmpeg:'ffmpeg version 9.0.2 full build',node:secret},jobs:[{status:'failed',source:`https://example.org/?token=${secret}`,directory:`C:\\Users\\${secret}`,title:secret,error:secret}],toolStatus:secret};
+  const secret='SENSITIVE_PRIVATE_VALUE',engine={settings:{dailyEngineChecks:true,releaseRepo:secret},versions:{'yt-dlp':'2026.10.26',ffmpeg:'ffmpeg version 9.0.2 full build',node:secret},jobs:[{status:'failed',source:`https://example.org/?token=${secret}`,directory:`C:\\Fixtures\\${secret}`,title:secret,error:secret}],toolStatus:secret};
   const report=diagnosticReport(engine,'0.8.0-beta.3');assert.doesNotMatch(JSON.stringify(report),new RegExp(secret));assert.deepEqual(report.jobCounts,{failed:1});assert.equal(report.versions.node,'unavailable');
 });
 test('loopback proxy requires per-session authentication before resolving a target',async()=>{

@@ -15,10 +15,18 @@ export async function rangeSelfTest(engine){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const output=path.join(folder,'saved.mp4'),args=['--ignore-config','--no-plugin-dirs','--no-cache-dir','--no-playlist','--no-warnings','--no-progress','--continue','--part','--proxy','','--output',output,'--',`http://127.0.0.1:${server.address().port}/fixture.mp4`];let child;
  try{
-  const first=engine.run(engine.tool('yt-dlp'),args,{timeout:60_000,onSpawn:value=>child=value}).catch(error=>error);
-  const deadline=Date.now()+30_000;while((await stat(output+'.part').catch(()=>({size:0}))).size<65536){if(Date.now()>deadline)throw Error('The range fixture did not start downloading.');await new Promise(resolve=>setTimeout(resolve,20));}
+  let finished=false,firstError;
+  const first=engine.run(engine.tool('yt-dlp'),args,{timeout:90_000,onSpawn:value=>child=value})
+    .catch(error=>{firstError=error;}).finally(()=>{finished=true;});
+  // Cold Windows starts can spend tens of seconds unpacking the bundled downloader.
+  const deadline=Date.now()+60_000;
+  while((await stat(output+'.part').catch(()=>({size:0}))).size<65536){
+    if(finished)throw firstError||Error('The range fixture finished before the interruption point.');
+    if(Date.now()>deadline)throw Error('The range fixture did not start downloading.');
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
   engine.kill(child);await first;const partial=(await stat(output+'.part')).size;assert.ok(partial>0&&partial<bytes.length);
-  await engine.run(engine.tool('yt-dlp'),args,{timeout:60_000});const saved=await readFile(output);assert.equal(createHash('sha256').update(saved).digest('hex'),createHash('sha256').update(bytes).digest('hex'));assert.ok(ranges.some(offset=>offset>0));
+  await engine.run(engine.tool('yt-dlp'),args,{timeout:90_000});const saved=await readFile(output);assert.equal(createHash('sha256').update(saved).digest('hex'),createHash('sha256').update(bytes).digest('hex'));assert.ok(ranges.some(offset=>offset>0));
   return {name:'Bundled yt-dlp resumes real partial bytes using HTTP Range',passed:true,bytes:bytes.length,resumedFrom:partial};
  }finally{if(child&&child.exitCode===null)engine.kill(child);for(const socket of sockets)socket.destroy();await new Promise(resolve=>server.close(resolve));}
 }

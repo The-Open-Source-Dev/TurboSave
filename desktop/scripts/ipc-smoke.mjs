@@ -1,7 +1,7 @@
-// Launch the released executable and exercise the renderer's actual preload bridge.
+// Exercise the actual preload bridge in the opt-in packaged runtime.
 import {spawn} from 'node:child_process';import {mkdir,readFile,rm,stat} from 'node:fs/promises';import path from 'node:path';import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('..',import.meta.url));const version=JSON.parse(await readFile(path.join(root,'package.json'),'utf8')).version;
-const report=path.join(root,'artifacts','packaged-ipc.json'),exe=path.join(root,'release',`TurboSave-Desktop-${version}-portable.exe`);
+const report=path.join(root,'artifacts','packaged-ipc.json'),exe=path.join(root,'artifacts','windows-self-test',`TurboSave-Desktop-${version}-portable.exe`);
 await stat(exe);await mkdir(path.dirname(report),{recursive:true});await rm(report,{force:true});
 const child=spawn(exe,['--ipc-self-test'],{stdio:'ignore',windowsHide:true,env:{...process.env,TURBOSAVE_IPC_REPORT:report}});let launchError;
 child.on('error',error=>{launchError=error;});const deadline=Date.now()+120_000;

@@ -21,18 +21,34 @@
 - Set up download tools on first launch using pinned, checksum-verified publisher downloads. Existing verified versions at or above the tested baseline are reused.
 - Remove standalone engines from the Windows installer and portable package. First launch shows progress and offers Retry setup if a download fails.
 
-## Updates on the beta.5 source branch
-
-- Warn before downloading when the expected output filename already exists.
-- Add an optional visual duplicate check for single and batch video selections. It compares short samples with local saved-video fingerprints. A suggested match still requires verification before saving.
-- Display transfer speed in Mbps and check the combined TurboSave repository for desktop releases.
-
 ## 0.8.0-beta.5 — 2026-10-30
 
 - Remember an optional Firefox YouTube session with native consent, read-only YouTube cookie selection and Windows encryption; restore it after restarting and remove it with Disconnect.
 - Keep session values out of renderer state, arguments, diagnostics and release content. Remove transient cookie files after engine requests and on interrupted-startup recovery.
 - Pause the affected playlist when YouTube requires verification, preserving remaining entries. Explain unavailable videos without claiming an automatic bypass.
 - Add session lifecycle, permission, domain isolation, Firefox SQLite and real Electron/packaged integration checks using synthetic credentials.
+
+### Updates on the beta.5 source branch
+
+- Warn before downloading when the expected output filename already exists.
+- Add an optional visual duplicate check for single and batch video selections. It compares short samples with local saved-video fingerprints. A suggested match still requires verification before saving.
+- Display transfer speed in Mbps and check the combined TurboSave repository for desktop releases.
+
+## 0.8.0-beta.4 — Default download folder synchronization
+
+- Single and Batch follow the saved default when startup finishes and whenever Settings changes it. Explicit per-screen custom destinations stay independent.
+- Label custom destinations and provide Use default to restore inheritance. Cancelled folder selection preserves the current choice.
+- Keep the Playlist destination label in sync with its effective default. Existing queued jobs, playlist groups and batch drafts keep their recorded destinations.
+- Add startup/default-change, custom override, cancellation and packaged-state regression coverage. Retain the security hardening from beta.3.
+
+## 0.8.0-beta.3 — Security hardening
+
+- Verify bundled and updated engines before execution, caching hashes for unchanged files during the session; reject unexpected or redirected executable paths.
+- Enforce Electron ASAR integrity and disable unused Node/debug entry points in packaged builds.
+- Authenticate and limit the local proxy; constrain system utility paths and local media probing; reject oversized thumbnail dimensions.
+- Add privacy-safe diagnostic export and accurate daily-check disclosures.
+- Require pinned-key, expiring Ed25519 metadata for desktop release discovery; provide private key provisioning/signing helpers. No maintainer key or Authenticode certificate has been configured.
+- Add tampering/security regression coverage, packaged attack checks, dependency/secret scanning, CodeQL and Dependabot configuration.
 
 ## 0.8.0-beta.2 — 2026-10-28
 
@@ -73,19 +89,4 @@
 - Separate installer, portable executable and source archive. This release was built without installing or uninstalling the existing PC copy.
 
 Speed and ETA depend on the network and source. These changes do not promise a fixed speed or universal source support. Windows builds remain unsigned until a signing certificate is available.
-# 0.8.0-beta.3 — Security hardening
-
-- Verify bundled and updated engines before execution, caching hashes for unchanged files during the session; reject unexpected or redirected executable paths.
-- Enforce Electron ASAR integrity and disable unused Node/debug entry points in packaged builds.
-- Authenticate and limit the local proxy; constrain system utility paths and local media probing; reject oversized thumbnail dimensions.
-- Add privacy-safe diagnostic export and accurate daily-check disclosures.
-- Require pinned-key, expiring Ed25519 metadata for desktop release discovery; provide private key provisioning/signing helpers. No maintainer key or Authenticode certificate has been configured.
-- Add tampering/security regression coverage, packaged attack checks, dependency/secret scanning, CodeQL and Dependabot configuration.
-
-# 0.8.0-beta.4 — Default download folder synchronization
-
-- Single and Batch follow the saved default when startup finishes and whenever Settings changes it. Explicit per-screen custom destinations stay independent.
-- Label custom destinations and provide Use default to restore inheritance. Cancelled folder selection preserves the current choice.
-- Keep the Playlist destination label in sync with its effective default. Existing queued jobs, playlist groups and batch drafts keep their recorded destinations.
-- Add startup/default-change, custom override, cancellation and packaged-state regression coverage. Retain the security hardening from beta.3.
 
