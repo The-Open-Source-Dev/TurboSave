@@ -50,6 +50,9 @@ void main() {
     expect(find.byType(OnboardingScreen), findsOneWidget);
     expect(find.text('Close'), findsOneWidget);
     expect(find.text('Paste'), findsOneWidget);
+    expect(find.byIcon(Icons.search_rounded), findsOneWidget);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
     expect(find.text('Get details'), findsOneWidget);
     expect(find.text('Replay product tour'), findsNothing);
   });
@@ -73,16 +76,26 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Set up TurboSave'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Taylor');
+    await tester.ensureVisible(find.text('Continue'));
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome, Taylor'), findsOneWidget);
+    await tester.ensureVisible(find.text('Show me around'));
+    await tester.tap(find.text('Show me around'));
+    await tester.pumpAndSettle();
     expect(find.byType(DownloaderScreen), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(MainNavigationScreen), findsNothing);
     expect(find.text('Skip'), findsOneWidget);
     expect(find.text('Paste'), findsOneWidget);
-    expect(find.text('Get details'), findsOneWidget);
+    expect(find.byIcon(Icons.search_rounded), findsOneWidget);
     expect(find.text('Step 1 of 3'), findsOneWidget);
 
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
+    expect(find.text('Get details'), findsOneWidget);
     expect(find.text('Video'), findsOneWidget);
     expect(find.text('Audio'), findsOneWidget);
     expect(find.text('Start download'), findsOneWidget);
@@ -90,7 +103,7 @@ void main() {
 
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    expect(find.text('Activity'), findsOneWidget);
+    expect(find.text('Downloads'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Step 3 of 3'), findsOneWidget);

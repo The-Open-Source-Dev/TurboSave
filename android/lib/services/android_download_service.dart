@@ -5,6 +5,16 @@ import '../models/video_clip.dart';
 /// Android owns transfers and notifications, including while Flutter is closed.
 class AndroidDownloadService {
   static const channel = MethodChannel('turbosave/downloads');
+  static const _folders = MethodChannel('turbosave/folders');
+
+  static Future<String?> downloadFolder() =>
+      _folders.invokeMethod<String>('downloadFolder');
+
+  static Future<String?> chooseDownloadFolder() =>
+      _folders.invokeMethod<String>('chooseDownloadFolder');
+
+  static Future<String?> resetDownloadFolder() =>
+      _folders.invokeMethod<String>('resetDownloadFolder');
 
   static Future<bool> supportsClipping() async {
     try {
@@ -87,4 +97,7 @@ class AndroidDownloadService {
 
   static Future<void> openGallery(List<Map<String, Object>> items) =>
       channel.invokeMethod('openGallery', {'items': items});
+
+  static Future<void> openAudioPlaylist(List<Map<String, Object>> items) =>
+      channel.invokeMethod('openAudioPlaylist', {'items': items});
 }

@@ -1,6 +1,6 @@
 # TurboSave Android release readiness
 
-Current source version is **1.5.6+16**, matching `pubspec.yaml` and the Android README. Android source is maintained in the `android/` folder of the combined TurboSave repository.
+Current source version is **1.5.7+17**, matching `pubspec.yaml` and the Android README. Android source is maintained in the `android/` folder of the combined TurboSave repository.
 
 ## Current source
 

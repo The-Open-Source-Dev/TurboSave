@@ -22,6 +22,9 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   final List<DownloadTask> _activeTasks = [];
   final List<DownloadTask> _completedTasks = [];
   final List<String> _recentLinks = [];
+  Map<String, List<String>> _playlists = const {};
+  Future<void> _playlistWrite = Future.value();
+  static const _playlistKey = 'audio_playlists_v1';
   SharedPreferences? _preferences;
   late final Future<void> ready;
   Timer? _poller;
@@ -36,6 +39,8 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _wifiOnly = false;
   bool _rememberHistory = false;
   bool _websiteIcons = false;
+  String _displayName = '';
+  String _downloadFolder = 'Downloads/TurboSave';
 
   final Set<String> _retrying = {};
   final Set<String> _cancelling = {};
@@ -88,6 +93,15 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   List<DownloadTask> get activeTasks => List.unmodifiable(_activeTasks);
   List<DownloadTask> get completedTasks => List.unmodifiable(_completedTasks);
   List<String> get recentLinks => List.unmodifiable(_recentLinks);
+  Map<String, List<String>> get playlists => Map.unmodifiable(_playlists);
+  List<DownloadTask> get playlistTracks => _completedTasks
+      .where(
+        (task) =>
+            task.nativeDownloadId != null &&
+            task.filePath != null &&
+            (task.format.isAudioOnly || task.format.ext == 'mp3'),
+      )
+      .toList(growable: false);
   bool get isExtracting => _isExtracting;
   String? get errorMessage => _errorMessage;
   VideoItem? get currentVideo => _currentVideo;
@@ -95,8 +109,38 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool get wifiOnly => _wifiOnly;
   bool get rememberHistory => _rememberHistory;
   bool get websiteIcons => _websiteIcons;
+  String get displayName => _displayName;
   String get storagePath =>
-      kIsWeb ? 'Browser download location' : 'Downloads/TurboSave';
+      kIsWeb ? 'Browser download location' : _downloadFolder;
+
+  Future<void> changeDownloadFolder({bool reset = false}) async {
+    if (!VideoParserService.isAndroid) return;
+    final folder = reset
+        ? await AndroidDownloadService.resetDownloadFolder()
+        : await AndroidDownloadService.chooseDownloadFolder();
+    if (folder == null) return;
+    _downloadFolder = folder;
+    _notify();
+  }
+
+  Future<void> loadDownloadFolder() async {
+    if (!VideoParserService.isAndroid) return;
+    try {
+      final folder = await AndroidDownloadService.downloadFolder();
+      if (folder != null && folder != _downloadFolder) {
+        _downloadFolder = folder;
+        _notify();
+      }
+    } on MissingPluginException {
+      // Desktop tests and browser previews may have no platform folder channel.
+    } on PlatformException catch (error) {
+      developer.log(
+        'Could not read the Android download folder.',
+        error: error,
+      );
+    }
+  }
+
   double get totalSpeedMBs =>
       _speeds.values.fold<double>(0, (a, b) => a + b) / 1000000;
 
@@ -145,6 +189,30 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     if (_disposed) return;
     _preferences = prefs;
+    try {
+      final saved = readSavedPreference<String>(prefs, _playlistKey);
+      final decoded = saved == null ? null : jsonDecode(saved);
+      if (decoded is Map<String, dynamic>) {
+        _playlists = {
+          for (final entry in decoded.entries.take(libraryLimit))
+            if (entry.key.trim().isNotEmpty &&
+                entry.key.length <= 60 &&
+                entry.value is List)
+              entry.key: List<String>.unmodifiable(
+                (entry.value as List).whereType<String>().toSet().take(
+                  libraryLimit,
+                ),
+              ),
+        };
+      }
+    } on FormatException {
+      developer.log(
+        'Ignoring invalid playlist data.',
+        name: 'TurboSave.preferences',
+      );
+    }
+    _displayName =
+        readSavedPreference<String>(prefs, 'display_name')?.trim() ?? '';
     final hasThemePreference = prefs.containsKey('theme_mode');
     final themeName = readSavedPreference<String>(prefs, 'theme_mode');
     _themeMode = ThemeMode.values.firstWhere(
@@ -451,15 +519,19 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       return false;
     }
     if (clip != null &&
-        (!clip.isValid || clip.endMs > (currentVideo.durationMs ?? 0) ||
-         selected.length != 1 || !supportsRangeFormat(selected.single))) {
+        (!clip.isValid ||
+            clip.endMs > (currentVideo.durationMs ?? 0) ||
+            selected.length != 1 ||
+            !supportsRangeFormat(selected.single))) {
       _errorMessage = 'Choose a valid range and an MP4 format with audio.';
       _notify();
       return false;
     }
     if (_activeTasks.any(
       (task) =>
-          (clip == null ? task.status == TaskStatus.failed && task.clip == null : clip.sameAs(task.clip)) &&
+          (clip == null
+              ? task.status == TaskStatus.failed && task.clip == null
+              : clip.sameAs(task.clip)) &&
           task.video.sourceUrl == currentVideo.sourceUrl &&
           selected.any((format) => format.id == task.format.id),
     )) {
@@ -498,8 +570,11 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
       for (final format in formats) {
         if (clip != null &&
-            (!supportsRangeFormat(format) || clip.endMs > (video.durationMs ?? 0))) {
-          throw const FormatException('This source changed. Fetch it again and choose a new clip range.');
+            (!supportsRangeFormat(format) ||
+                clip.endMs > (video.durationMs ?? 0))) {
+          throw const FormatException(
+            'This source changed. Fetch it again and choose a new clip range.',
+          );
         }
         MediaPolicy.validate(format.downloadUrl!);
         final mediaUri = Uri.tryParse(format.downloadUrl!);
@@ -852,8 +927,10 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       final (freshAudioUrl, freshAudioHeaders) = _audioForFormat(format);
       if (task.clip != null &&
           (!supportsRangeFormat(format) ||
-           (isPage && task.clip!.endMs > (fresh.durationMs ?? 0)))) {
-        throw const FormatException('The clip format or duration changed. Fetch the link again.');
+              (isPage && task.clip!.endMs > (fresh.durationMs ?? 0)))) {
+        throw const FormatException(
+          'The clip format or duration changed. Fetch the link again.',
+        );
       }
       final audioUrl = isPage ? freshAudioUrl : freshAudioUrl ?? task.audioUrl;
       final audioHeaders = isPage
@@ -948,6 +1025,72 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
+  List<DownloadTask> tracksForPlaylist(String name) {
+    final byId = {for (final task in playlistTracks) task.id: task};
+    return [
+      for (final id in _playlists[name] ?? const <String>[])
+        if (byId[id] case final task?) task,
+    ];
+  }
+
+  Future<void> savePlaylist(
+    String name,
+    Iterable<String> trackIds, {
+    String? previousName,
+  }) => _updatePlaylists((current) {
+    final label = name.trim();
+    if (label.isEmpty || label.length > 60) {
+      throw const FormatException(
+        'Enter a playlist name of up to 60 characters.',
+      );
+    }
+    if (label != previousName && current.containsKey(label)) {
+      throw const FormatException('A playlist with this name already exists.');
+    }
+    if (previousName == null && current.length >= libraryLimit) {
+      throw const FormatException('Remove a playlist before creating another.');
+    }
+    final savedIds = {for (final task in playlistTracks) task.id};
+    final selected = List<String>.unmodifiable(
+      trackIds.toSet().where(savedIds.contains).take(libraryLimit),
+    );
+    if (previousName != null) current.remove(previousName);
+    current[label] = selected;
+  });
+
+  Future<void> removePlaylist(String name) =>
+      _updatePlaylists((current) => current.remove(name));
+
+  Future<void> _updatePlaylists(
+    void Function(Map<String, List<String>>) update,
+  ) {
+    final write = _playlistWrite.catchError((Object _) {}).then((_) async {
+      await ready;
+      final next = Map<String, List<String>>.of(_playlists);
+      update(next);
+      final prefs = _preferences ?? await SharedPreferences.getInstance();
+      if (!await prefs.setString(_playlistKey, jsonEncode(next))) {
+        throw StateError('Could not save playlists.');
+      }
+      _playlists = next;
+      _notify();
+    });
+    _playlistWrite = write;
+    return write;
+  }
+
+  Future<void> playPlaylist(String name) async {
+    await ready;
+    final tracks = tracksForPlaylist(name);
+    if (tracks.isEmpty) {
+      throw StateError('Add saved audio to this playlist first.');
+    }
+    await AndroidDownloadService.openAudioPlaylist([
+      for (final task in tracks)
+        {'id': task.nativeDownloadId!, 'uri': task.filePath!},
+    ]);
+  }
+
   Future<void> openGallery(List<DownloadTask> tasks) async {
     final ordered =
         tasks
@@ -1017,6 +1160,9 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> clearPrivateRecords() async {
     await ready;
+    if (_playlists.isNotEmpty) {
+      await _updatePlaylists((current) => current.clear());
+    }
     _recentLinks.clear();
     _completedTasks.clear();
     await _preferences?.remove('recent_links_v2');
@@ -1025,6 +1171,17 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       await _preferences?.remove(key);
     }
     await _persistTasks();
+    _notify();
+  }
+
+  Future<void> setDisplayName(String value) async {
+    await ready;
+    final name = value.trim();
+    final prefs = _preferences ?? await SharedPreferences.getInstance();
+    if (!await prefs.setString('display_name', name)) {
+      throw StateError('Could not save display name.');
+    }
+    _displayName = name;
     _notify();
   }
 

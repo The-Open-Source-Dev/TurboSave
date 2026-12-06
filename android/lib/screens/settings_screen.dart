@@ -3,16 +3,128 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/legal_content.dart';
-import '../providers/download_provider.dart';
 import '../services/github_updates.dart';
 import '../services/media_policy.dart';
+import '../providers/download_provider.dart';
 import '../theme/app_theme.dart';
 import 'legal_screen.dart';
 import 'onboarding_screen.dart';
 import 'supported_sites_screen.dart';
+import 'video_clipper_screen.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    context.read<DownloadProvider>().loadDownloadFolder();
+  }
+
+  Future<void> _downloadFolder(
+    BuildContext context,
+    DownloadProvider provider,
+  ) async {
+    final change = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Download location'),
+        content: Text(
+          'Current folder: ${provider.storagePath}\n\nChanges apply to new downloads.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          if (provider.storagePath != 'Downloads/TurboSave')
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Use default'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Change folder'),
+          ),
+        ],
+      ),
+    );
+    if (change == null || !context.mounted) return;
+    try {
+      await provider.changeDownloadFolder(reset: !change);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not change the folder. Choose a writable folder in Android Files.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _editName(
+    BuildContext context,
+    DownloadProvider provider,
+  ) async {
+    var name = provider.displayName;
+    var saving = false;
+    String? error;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Edit name'),
+          scrollable: true,
+          content: TextFormField(
+            initialValue: name,
+            enabled: !saving,
+            maxLength: 40,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(
+              labelText: 'Name or nickname',
+              helperText: 'Leave blank to remove your name.',
+              errorText: error,
+            ),
+            onChanged: (value) => name = value,
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      update(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        await provider.setDisplayName(name);
+                        if (context.mounted) Navigator.pop(context);
+                      } catch (_) {
+                        if (!context.mounted) return;
+                        update(() {
+                          saving = false;
+                          error = 'Could not save your name. Try again.';
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving…' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _checkUpdates(BuildContext context) async {
     Future<({String installed, String edition, String? available})?>? check;
@@ -88,7 +200,7 @@ class SettingsScreen extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('Clear private records?'),
         content: const Text(
-          'Remove recent links and library records from TurboSave. '
+          'Remove recent links, playlists, and library records from TurboSave. '
           'Your saved files and Android download records will remain. Active transfers continue.',
         ),
         actions: [
@@ -138,6 +250,17 @@ class SettingsScreen extends StatelessWidget {
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 30),
+                  const _Label('PROFILE'),
+                  _Panel(
+                    children: [
+                      _ActionRow(
+                        icon: Icons.person_outline_rounded,
+                        title: 'Edit name',
+                        onTap: () => _editName(context, provider),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
                   const _Label('APPEARANCE'),
                   _Panel(
                     children: [
@@ -169,11 +292,33 @@ class SettingsScreen extends StatelessWidget {
                         onChanged: provider.toggleWifiOnly,
                       ),
                       const _Divider(),
-                      _InfoRow(
-                        icon: Icons.folder_outlined,
-                        title: 'Download location',
-                        value: provider.storagePath,
-                      ),
+                      if (!kIsWeb &&
+                          defaultTargetPlatform == TargetPlatform.android) ...[
+                        InkWell(
+                          onTap: () => _downloadFolder(context, provider),
+                          child: _InfoRow(
+                            icon: Icons.folder_outlined,
+                            title: 'Download location',
+                            value: provider.storagePath,
+                          ),
+                        ),
+                        const _Divider(),
+                        _ActionRow(
+                          icon: Icons.content_cut_rounded,
+                          title: 'Video Clipper',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => const VideoClipperScreen(),
+                            ),
+                          ),
+                        ),
+                      ] else
+                        _InfoRow(
+                          icon: Icons.folder_outlined,
+                          title: 'Download location',
+                          value: provider.storagePath,
+                        ),
                       const _Divider(),
                       _ActionRow(
                         icon: Icons.article_outlined,
@@ -354,28 +499,26 @@ class _ThemePicker extends StatelessWidget {
             (item) => Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: InkWell(
-                  onTap: () => onChanged(item),
-                  borderRadius: BorderRadius.circular(11),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    decoration: BoxDecoration(
-                      color: mode == item
-                          ? AppTheme.text(context)
+                child: Semantics(
+                  selected: mode == item,
+                  child: TextButton(
+                    onPressed: () => onChanged(item),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      backgroundColor: mode == item
+                          ? Theme.of(context).colorScheme.primaryContainer
                           : Colors.transparent,
-                      borderRadius: BorderRadius.circular(11),
+                      foregroundColor: mode == item
+                          ? Theme.of(context).colorScheme.onPrimaryContainer
+                          : AppTheme.textSec(context),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     child: Text(
                       item.name[0].toUpperCase() + item.name.substring(1),
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: mode == item
-                            ? AppTheme.canvas(context)
-                            : AppTheme.textSec(context),
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
                     ),
                   ),
                 ),

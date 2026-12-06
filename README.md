@@ -11,11 +11,12 @@
 | Platform | Published version | What’s available |
 | --- | --- | --- |
 | **Windows 10/11 x64** | `0.8.0-beta.9` | [Installer, portable app, matching source and SHA-256 checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.9) |
-| **Android** | `1.5.6+16` | [Restricted and Open APKs, source and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases) · [Build instructions](android/README.md) |
+| **Android Open** | `1.5.7+17` | [Open APK, source, and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases) · [Build instructions](android/README.md) |
+| **Android Restricted** | `1.5.6+16` | [Restricted APK](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.6) |
 
 The Windows beta is unsigned. First-time setup needs internet to download and verify the required tools. The Android APKs are signed for this public release. An older APK signed with a different key requires a fresh install.
 
-Current source versions on `main` are Windows `0.8.0-beta.9` and Android `1.5.6+16`. Fixes can land on `main` before they appear in a published build.
+Current source versions on `main` are Windows `0.8.0-beta.9` and Android `1.5.7+17`. Fixes can land on `main` before they appear in a published build.
 
 ## What you can do
 

@@ -27,18 +27,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   String? _sharedSource;
   String _draftLink = '';
   late final SharedLinkService _inbox;
-  static const _labels = ['Home', 'Activity', 'Library', 'Settings'];
+  static const _labels = ['Home', 'Downloads', 'Library', 'Settings'];
   static const _icons = [
-    Icons.home_outlined,
-    Icons.downloading_outlined,
-    Icons.video_library_outlined,
-    Icons.tune_rounded,
-  ];
-  static const _selectedIcons = [
-    Icons.home_rounded,
-    Icons.downloading_rounded,
-    Icons.video_library_rounded,
-    Icons.tune_rounded,
+    Icons.space_dashboard_outlined,
+    Icons.download_for_offline_outlined,
+    Icons.collections_outlined,
+    Icons.settings_outlined,
   ];
 
   @override
@@ -123,13 +117,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       2 => LibraryScreen(onNavigateToHome: () => _select(0)),
       _ => const SettingsScreen(),
     };
-    Widget icon(int index, {bool selected = false}) {
-      final item = Icon(selected ? _selectedIcons[index] : _icons[index]);
-      return index == 1 && active > 0
-          ? Badge(label: Text('$active'), child: item)
-          : item;
-    }
-
     return Scaffold(
       backgroundColor: AppTheme.canvas(context),
       body: Row(
@@ -160,8 +147,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                 destinations: List.generate(
                   4,
                   (i) => NavigationRailDestination(
-                    icon: icon(i),
-                    selectedIcon: icon(i, selected: true),
+                    icon: TurboSaveTabBar.icon(i, active),
                     label: Text(_labels[i]),
                   ),
                 ),
@@ -174,25 +160,106 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       ),
       bottomNavigationBar: wide
           ? null
-          : NavigationBar(
-              backgroundColor: AppTheme.surface(context),
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-              height: 72,
-              animationDuration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
+          : TurboSaveTabBar(
               selectedIndex: _index,
-              onDestinationSelected: _select,
-              destinations: List.generate(
-                4,
-                (i) => NavigationDestination(
-                  icon: icon(i),
-                  selectedIcon: icon(i, selected: true),
-                  label: _labels[i],
+              onSelected: _select,
+              active: active,
+            ),
+    );
+  }
+}
+
+class TurboSaveTabBar extends StatelessWidget {
+  const TurboSaveTabBar({
+    super.key,
+    required this.selectedIndex,
+    required this.onSelected,
+    this.active = 0,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final int active;
+
+  static Widget icon(int index, int active) {
+    final glyph = Icon(_MainNavigationScreenState._icons[index], size: 23);
+    if (index != 1 || active == 0) return glyph;
+    return Badge(label: Text(active > 99 ? '99+' : '$active'), child: glyph);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(24);
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(
+            AppTheme.surface(context).withValues(alpha: .84),
+            colors.primaryContainer,
+          ),
+          borderRadius: radius,
+          border: Border.all(color: AppTheme.border(context)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(
+                alpha: AppTheme.isDark(context) ? .22 : .08,
+              ),
+              blurRadius: 18,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: NavigationBarTheme(
+            data: NavigationBarThemeData(
+              iconTheme: WidgetStateProperty.resolveWith(
+                (states) => IconThemeData(
+                  color: states.contains(WidgetState.selected)
+                      ? colors.onPrimaryContainer
+                      : AppTheme.textSec(context),
+                ),
+              ),
+              labelTextStyle: WidgetStateProperty.resolveWith(
+                (states) => TextStyle(
+                  fontSize: 12,
+                  fontWeight: states.contains(WidgetState.selected)
+                      ? FontWeight.w800
+                      : FontWeight.w600,
+                  color: states.contains(WidgetState.selected)
+                      ? AppTheme.text(context)
+                      : AppTheme.textSec(context),
                 ),
               ),
             ),
+            child: NavigationBar(
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              indicatorColor: colors.primaryContainer,
+              height: 70,
+              elevation: 0,
+              animationDuration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              selectedIndex: selectedIndex,
+              onDestinationSelected: onSelected,
+              destinations: List.generate(
+                4,
+                (index) => NavigationDestination(
+                  icon: icon(index, active),
+                  label: _MainNavigationScreenState._labels[index],
+                  tooltip: index == 1 && active > 0
+                      ? 'Downloads, $active active'
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

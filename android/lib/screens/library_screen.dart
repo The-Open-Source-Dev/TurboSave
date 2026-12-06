@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/download_task.dart';
 import '../providers/download_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/library_playlists.dart';
 import '../widgets/media_artwork.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -126,6 +127,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                   ),
                           ),
                         ),
+                        const SizedBox(height: 20),
+                        LibraryPlaylists(provider: provider),
                       ],
                     ),
                   ),

@@ -1,7 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
-import '../services/media_policy.dart';
 import 'legal_screen.dart';
 
 import 'package:flutter/services.dart';
@@ -12,8 +13,8 @@ import '../models/guide_targets.dart';
 import '../theme/app_theme.dart';
 import '../widgets/media_artwork.dart';
 import '../widgets/turbosave_logo.dart';
+import '../widgets/welcome_photo.dart';
 import 'supported_sites_screen.dart';
-import 'video_clipper_screen.dart';
 
 class DownloaderScreen extends StatefulWidget {
   final VoidCallback onNavigateToDownloads;
@@ -42,10 +43,17 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
   final _url = TextEditingController();
   final _focus = FocusNode();
   bool _showingDetails = false;
+  late String _greeting;
+  late final AppLifecycleListener _greetingLifecycle;
+  Timer? _greetingTimer;
 
   @override
   void initState() {
     super.initState();
+    _updateGreeting();
+    _greetingLifecycle = AppLifecycleListener(
+      onResume: () => setState(_updateGreeting),
+    );
     _url.text = widget.draftLink ?? widget.sharedLink ?? '';
     _url.addListener(() => widget.onDraftChanged?.call(_url.text));
     if (widget.shareRevision > 0)
@@ -77,9 +85,28 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
 
   @override
   void dispose() {
+    _greetingLifecycle.dispose();
+    _greetingTimer?.cancel();
     _url.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  void _updateGreeting() {
+    final now = DateTime.now();
+    final (greeting, nextHour) = switch (now.hour) {
+      < 5 => ('Welcome', 5),
+      < 12 => ('Good morning', 12),
+      < 17 => ('Good afternoon', 17),
+      _ => ('Good evening', 24),
+    };
+    _greeting = greeting;
+    _greetingTimer?.cancel();
+    final next = DateTime(now.year, now.month, now.day, nextHour);
+    _greetingTimer = Timer(
+      next.difference(now),
+      () => setState(_updateGreeting),
+    );
   }
 
   Future<void> _paste() async {
@@ -167,8 +194,6 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _Header(
-                    activeCount: provider.activeTasks.length,
-                    onActivity: widget.onNavigateToDownloads,
                     onSites: () => Navigator.push(
                       context,
                       MaterialPageRoute<void>(
@@ -176,14 +201,16 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 30),
+                  const SizedBox(height: 24),
                   Text(
-                    'Your next download.\nMade simple.',
-                    style: Theme.of(context).textTheme.displaySmall,
+                    provider.displayName.isEmpty
+                        ? _greeting
+                        : '$_greeting, ${provider.displayName}',
+                    style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'Paste a link, or share it here from another app. Review the quality before you save.',
+                    'Paste or share a link, then choose a format to save.',
                     style: Theme.of(context).textTheme.bodyLarge,
                   ),
                   const SizedBox(height: 28),
@@ -197,19 +224,24 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                     fetchKey: widget.guideTargets?.fetchButton,
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    'From another app: Share → More → TurboSave.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.textMut(context),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  _QuickLinks(
-                    onSelect: (url) {
-                      _url.text = url;
-                      _inspect();
-                    },
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.ios_share_rounded,
+                        size: 16,
+                        color: AppTheme.textMut(context),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'From another app: Share → More → TurboSave.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textMut(context),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   if (provider.recentLinks.isNotEmpty) ...[
                     const SizedBox(height: 22),
@@ -249,55 +281,45 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                           ),
                         ),
                   ],
-                  const SizedBox(height: 34),
-                  AnimatedSwitcher(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 150),
-                    child: provider.isExtracting
-                        ? const _LoadingPanel(key: ValueKey('loading'))
-                        : provider.errorMessage != null
-                        ? _ErrorPanel(
-                            key: const ValueKey('error'),
-                            message: provider.errorMessage!,
-                            onEdit: () {
-                              provider.clearCurrentVideo();
-                              _focus.requestFocus();
-                            },
-                            onRetry: _inspect,
-                          )
-                        : provider.currentVideo != null
-                        ? width < 620
-                              ? OutlinedButton.icon(
-                                  key: ValueKey(provider.currentVideo!.id),
-                                  onPressed: _presentCurrentMedia,
-                                  icon: const Icon(Icons.video_file_outlined),
-                                  label: const Text('Review formats'),
-                                )
-                              : _MediaPanel(
-                                  key: ValueKey(provider.currentVideo!.id),
-                                  provider: provider,
-                                  onStarted: widget.onNavigateToDownloads,
-                                )
-                        : const _FeatureGrid(key: ValueKey('features')),
-                  ),
-                  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final added = await Navigator.of(context).push<bool>(
-                              MaterialPageRoute(builder: (_) => VideoClipperScreen(initialUrl: _url.text)),
-                            );
-                            if (mounted && added == true) widget.onNavigateToDownloads();
-                          },
-                          icon: const Icon(Icons.content_cut),
-                          label: const Text('Video Clipper'),
-                        ),
-                      ),
+                  if (provider.isExtracting ||
+                      provider.errorMessage != null ||
+                      provider.currentVideo != null) ...[
+                    const SizedBox(height: 24),
+                    AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 150),
+                      child: provider.isExtracting
+                          ? const _LoadingPanel(key: ValueKey('loading'))
+                          : provider.errorMessage != null
+                          ? _ErrorPanel(
+                              key: const ValueKey('error'),
+                              message: provider.errorMessage!,
+                              onEdit: () {
+                                provider.clearCurrentVideo();
+                                _focus.requestFocus();
+                              },
+                              onRetry: _inspect,
+                            )
+                          : provider.currentVideo != null
+                          ? width < 620
+                                ? OutlinedButton.icon(
+                                    key: ValueKey(provider.currentVideo!.id),
+                                    onPressed: _presentCurrentMedia,
+                                    icon: const Icon(Icons.video_file_outlined),
+                                    label: const Text('Review formats'),
+                                  )
+                                : _MediaPanel(
+                                    key: ValueKey(provider.currentVideo!.id),
+                                    provider: provider,
+                                    onStarted: widget.onNavigateToDownloads,
+                                  )
+                          : const SizedBox.shrink(),
                     ),
+                  ] else if (widget.guideTargets == null) ...[
+                    const SizedBox(height: 16),
+                    const WelcomePhoto(height: 208, fullResolution: true),
+                  ],
                 ],
               ),
             ),
@@ -309,14 +331,8 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
 }
 
 class _Header extends StatelessWidget {
-  final int activeCount;
-  final VoidCallback onActivity;
   final VoidCallback onSites;
-  const _Header({
-    required this.activeCount,
-    required this.onActivity,
-    required this.onSites,
-  });
+  const _Header({required this.onSites});
   @override
   Widget build(BuildContext context) => Row(
     children: [
@@ -329,29 +345,14 @@ class _Header extends StatelessWidget {
           ),
         ),
       ),
-      if (activeCount > 0)
-        IconButton(
-          tooltip: '$activeCount active downloads',
-          onPressed: onActivity,
-          icon: Badge(
-            label: Text('$activeCount'),
-            child: const Icon(Icons.downloading_outlined),
-          ),
-        ),
-      IconButton(
-        tooltip: 'Sources',
+      OutlinedButton.icon(
         onPressed: onSites,
-        icon: const Icon(Icons.apps_rounded, size: 17),
-      ),
-      IconButton(
-        tooltip: 'Toggle theme',
-        onPressed: context.read<DownloadProvider>().toggleTheme,
-        icon: Icon(
-          AppTheme.isDark(context)
-              ? Icons.light_mode_rounded
-              : Icons.dark_mode_rounded,
+        icon: const Icon(Icons.public_rounded, size: 19),
+        label: const Text('Sources'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          backgroundColor: AppTheme.surface(context),
         ),
-        style: IconButton.styleFrom(backgroundColor: AppTheme.surface(context)),
       ),
     ],
   );
@@ -414,8 +415,6 @@ class _LinkField extends StatelessWidget {
             onPressed: loading ? null : onGo,
             style: FilledButton.styleFrom(
               padding: EdgeInsets.zero,
-              backgroundColor: AppTheme.text(context),
-              foregroundColor: AppTheme.canvas(context),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(13),
               ),
@@ -431,122 +430,9 @@ class _LinkField extends StatelessWidget {
                     ),
                   )
                 : const Icon(
-                    Icons.arrow_forward_rounded,
+                    Icons.search_rounded,
                     semanticLabel: 'Fetch video details',
                   ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _QuickLinks extends StatelessWidget {
-  final ValueChanged<String> onSelect;
-  const _QuickLinks({required this.onSelect});
-  @override
-  Widget build(BuildContext context) {
-    const items = [('Try an open movie trailer', MediaPolicy.sampleUrl)];
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: items
-          .map(
-            (item) => ActionChip(
-              label: Text(item.$1),
-              onPressed: () => onSelect(item.$2),
-              avatar: const Icon(Icons.north_east_rounded, size: 14),
-              backgroundColor: AppTheme.surface(context),
-              side: BorderSide(color: AppTheme.border(context)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          )
-          .toList(),
-    );
-  }
-}
-
-class _FeatureGrid extends StatelessWidget {
-  const _FeatureGrid({super.key});
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (_, constraints) {
-      final row = constraints.maxWidth > 620;
-      final cards = const [
-        _Feature(
-          Icons.bolt_rounded,
-          'Fast by default',
-          'Multiple downloads, one clear queue.',
-        ),
-        _Feature(
-          Icons.high_quality_rounded,
-          'Quality first',
-          'Save the original file without conversion.',
-        ),
-        _Feature(
-          Icons.lock_outline_rounded,
-          'On your device',
-          'Files stay on your device.',
-        ),
-      ];
-      if (row) {
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < cards.length; i++) ...[
-              Expanded(child: cards[i]),
-              if (i < cards.length - 1) const SizedBox(width: 10),
-            ],
-          ],
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < cards.length; i++) ...[
-            cards[i],
-            if (i < cards.length - 1) const SizedBox(height: 10),
-          ],
-        ],
-      );
-    },
-  );
-}
-
-class _Feature extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String body;
-  const _Feature(this.icon, this.title, this.body);
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: AppTheme.surface(context),
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: AppTheme.border(context)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: AppTheme.text(context)),
-        const SizedBox(height: 24),
-        Text(
-          title,
-          style: TextStyle(
-            color: AppTheme.text(context),
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          body,
-          style: TextStyle(
-            color: AppTheme.textMut(context),
-            fontSize: 12,
-            height: 1.4,
           ),
         ),
       ],
@@ -571,7 +457,7 @@ class _LoadingPanel extends StatelessWidget {
           borderRadius: BorderRadius.circular(99),
           child: LinearProgressIndicator(
             minHeight: 5,
-            color: AppTheme.brandBlue,
+            color: Theme.of(context).colorScheme.inversePrimary,
             backgroundColor: AppTheme.canvas(context).withValues(alpha: .18),
           ),
         ),
@@ -1079,10 +965,7 @@ class _MediaPanelState extends State<_MediaPanel> {
                       ? 'Open file in browser'
                       : 'Start download',
                 ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.text(context),
-                  foregroundColor: AppTheme.canvas(context),
-                ),
+                style: FilledButton.styleFrom(),
               ),
             ),
           ],

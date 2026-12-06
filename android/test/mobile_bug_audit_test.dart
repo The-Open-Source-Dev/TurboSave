@@ -135,7 +135,7 @@ void main() {
       expect(find.byType(BottomSheet), findsOneWidget);
       Navigator.of(tester.element(find.byType(BottomSheet))).pop();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Activity').last);
+      await tester.tap(find.text('Downloads').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Home').last);
       await tester.pumpAndSettle();
@@ -234,7 +234,7 @@ void main() {
         await mount(tester, const MainNavigationScreen());
         await tester.tap(find.text('Paste'));
         await tester.pump();
-        await tester.tap(find.text('Activity').last);
+        await tester.tap(find.text('Downloads').last);
         await tester.pumpAndSettle();
         clipboard.complete({'text': source});
         await tester.pump();

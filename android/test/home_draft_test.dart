@@ -41,7 +41,7 @@ void main() {
   }
 
   Future<void> roundTrips(WidgetTester tester, String expected) async {
-    for (final tab in ['Activity', 'Library', 'Settings', 'Activity']) {
+    for (final tab in ['Downloads', 'Library', 'Settings', 'Downloads']) {
       await select(tester, tab);
       expect(
         find.byType(DownloaderScreen, skipOffstage: false),
@@ -199,8 +199,11 @@ void main() {
     }
   });
 
-  draftCase('the sample shortcut updates the draft too', (tester) async {
-    await tester.tap(find.text('Try an open movie trailer'));
+  draftCase('submitting a typed sample link updates the draft too', (
+    tester,
+  ) async {
+    await tester.enterText(field(), MediaPolicy.sampleUrl);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(text(tester), MediaPolicy.sampleUrl);
     await dismissDetails(tester);

@@ -42,7 +42,7 @@ class TurboSaveLogo extends StatelessWidget {
       child: CustomPaint(
         painter: _TurboSaveMarkPainter(
           foreground: dark ? const Color(0xFF111111) : Colors.white,
-          accent: const Color(0xFFB7F34A),
+          accent: AppTheme.brandLime,
         ),
       ),
     );

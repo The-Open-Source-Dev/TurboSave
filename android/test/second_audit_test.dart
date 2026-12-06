@@ -146,7 +146,7 @@ void main() {
   ) async {
     await mount(tester);
     await tester.enterText(find.byType(TextField).first, source);
-    await tester.tap(find.text('Activity').last);
+    await tester.tap(find.text('Downloads').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Home').last);
     await tester.pumpAndSettle();
@@ -253,17 +253,18 @@ void main() {
     },
   );
 
-  audit(
-    'theme toggle should switch from system-light to dark on the first tap',
-    (tester) async {
-      await provider.ready;
-      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
-      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-      provider.setThemeMode(ThemeMode.system);
-      await mount(tester);
-      await tester.tap(find.byTooltip('Toggle theme'));
-      await tester.pump();
-      expect(provider.themeMode, ThemeMode.dark);
-    },
-  );
+  audit('the Dark setting switches from system-light on the first tap', (
+    tester,
+  ) async {
+    await provider.ready;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    provider.setThemeMode(ThemeMode.system);
+    await mount(tester);
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark'));
+    await tester.pump();
+    expect(provider.themeMode, ThemeMode.dark);
+  });
 }

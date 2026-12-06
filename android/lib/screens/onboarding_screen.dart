@@ -1,10 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/guide_targets.dart';
+import '../providers/download_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/turbosave_logo.dart';
+import '../widgets/welcome_photo.dart';
 import 'downloader_screen.dart';
 import 'legal_screen.dart';
 import 'main_navigation_screen.dart';
@@ -19,16 +23,22 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
+class _OnboardingScreenState extends State<OnboardingScreen>
+    with WidgetsBindingObserver {
   final _targets = GuideTargets();
+  final _guideArea = GlobalKey();
+  final _name = TextEditingController();
+  ThemeMode? _appearance;
+  bool _showWelcome = false;
+  late bool _showGuide = widget.isReplay;
   int _step = 0;
   bool _finishing = false;
   Rect? _highlightedTarget;
 
   static const _steps = [
     _GuideStep(
-      'Get details',
-      'This is the real Home link box. Tap Paste to read your clipboard, or share a public media link to TurboSave from another app.',
+      'Paste a link',
+      'Tap Paste to use a copied link, or choose TurboSave from another app’s Share menu.',
     ),
     _GuideStep(
       'Get details',
@@ -37,14 +47,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ),
     _GuideStep(
       'Use the bottom bar',
-      'Home starts downloads. Activity shows progress. Library opens saved files. Settings contains this guide whenever you need it.',
+      'Home starts downloads. Downloads shows progress. Library opens saved files. Settings lets you change appearance and replay this guide.',
     ),
   ];
 
   @override
   void initState() {
     super.initState();
-    _refreshTarget();
+    WidgetsBinding.instance.addObserver(this);
+    if (_showGuide) _refreshTarget();
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (_showGuide) _refreshTarget();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _name.dispose();
+    super.dispose();
   }
 
   GlobalKey get _target => switch (_step) {
@@ -54,12 +77,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   };
 
   void _refreshTarget() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final renderObject = _target.currentContext?.findRenderObject();
+      final step = _step;
+      final targetContext = _target.currentContext;
+      if (targetContext == null) return;
+      if (step < 2) {
+        await Scrollable.ensureVisible(targetContext, alignment: .15);
+      }
+      if (!mounted || _step != step || !targetContext.mounted) return;
+      final renderObject = targetContext.findRenderObject();
+      final area = _guideArea.currentContext?.findRenderObject();
       if (renderObject is! RenderBox || !renderObject.hasSize) return;
-      final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
-      setState(() => _highlightedTarget = rect);
+      if (area is! RenderBox || !area.hasSize) return;
+      final rect =
+          (renderObject.localToGlobal(Offset.zero, ancestor: area) &
+                  renderObject.size)
+              .intersect(Offset.zero & area.size);
+      final visibleTarget = rect.isEmpty ? null : rect;
+      if (_highlightedTarget != visibleTarget) {
+        setState(() => _highlightedTarget = visibleTarget);
+      }
     });
   }
 
@@ -83,6 +121,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     setState(() => _finishing = true);
     try {
+      if (_showWelcome && _name.text.trim().isNotEmpty) {
+        await context.read<DownloadProvider>().setDisplayName(_name.text);
+      }
       final preferences = await SharedPreferences.getInstance();
       if (!await preferences.setBool(OnboardingScreen.preferenceKey, true)) {
         throw StateError('Could not save onboarding preference');
@@ -107,27 +148,172 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   );
 
   @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      AbsorbPointer(
-        child: ExcludeSemantics(child: _GuideBackground(targets: _targets)),
-      ),
-      Positioned.fill(
-        child: _GuideOverlay(
-          target: _highlightedTarget,
-          step: _step,
-          total: _steps.length,
-          data: _steps[_step],
-          finishing: _finishing,
-          replay: widget.isReplay,
-          onSkip: _finish,
-          onNext: _next,
-          onPrivacy: () => _legal(true),
-          onTerms: () => _legal(false),
+  Widget build(BuildContext context) {
+    if (!_showGuide) return _setup(context);
+    return Stack(
+      key: _guideArea,
+      children: [
+        AbsorbPointer(
+          child: ExcludeFocus(
+            child: ExcludeSemantics(child: _GuideBackground(targets: _targets)),
+          ),
+        ),
+        Positioned.fill(
+          child: _GuideOverlay(
+            target: _highlightedTarget,
+            step: _step,
+            total: _steps.length,
+            data: _steps[_step],
+            finishing: _finishing,
+            replay: widget.isReplay,
+            onSkip: _finish,
+            onNext: _next,
+            onPrivacy: () => _legal(true),
+            onTerms: () => _legal(false),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _setup(BuildContext context) {
+    final name = _name.text.trim();
+    final theme = Theme.of(context);
+    return Scaffold(
+      backgroundColor: AppTheme.canvas(context),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(child: TurboSaveLogo(showText: true)),
+                      TextButton(
+                        onPressed: _finishing ? null : _finish,
+                        child: const Text('Skip'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const WelcomePhoto(),
+                  const SizedBox(height: 24),
+                  AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    switchInCurve: Curves.easeOut,
+                    layoutBuilder: (current, previous) =>
+                        current ?? const SizedBox.shrink(),
+                    child: Column(
+                      key: ValueKey(_showWelcome),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          _showWelcome
+                              ? (name.isEmpty
+                                    ? 'Welcome to TurboSave'
+                                    : 'Welcome, $name')
+                              : 'Set up TurboSave',
+                          style: theme.textTheme.headlineMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _showWelcome
+                              ? 'Take a short tour of the link box and the bottom bar.'
+                              : 'Choose a name and appearance, or skip straight to Home.',
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                        const SizedBox(height: 20),
+                        if (!_showWelcome) ...[
+                          TextField(
+                            controller: _name,
+                            maxLength: 40,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'What should we call you?',
+                              hintText: 'Name or nickname (optional)',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<ThemeMode>(
+                            initialValue:
+                                _appearance ??
+                                context.read<DownloadProvider>().themeMode,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Which look do you prefer?',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: ThemeMode.system,
+                                child: Text('Follow device'),
+                              ),
+                              DropdownMenuItem(
+                                value: ThemeMode.light,
+                                child: Text('Light'),
+                              ),
+                              DropdownMenuItem(
+                                value: ThemeMode.dark,
+                                child: Text('Dark'),
+                              ),
+                            ],
+                            onChanged: (mode) => _appearance = mode,
+                          ),
+                          const SizedBox(height: 20),
+                        ],
+                        FilledButton.icon(
+                          onPressed: _finishing
+                              ? null
+                              : () {
+                                  if (_showWelcome) {
+                                    setState(() => _showGuide = true);
+                                    _refreshTarget();
+                                    return;
+                                  }
+                                  FocusScope.of(context).unfocus();
+                                  final mode = _appearance;
+                                  if (mode != null) {
+                                    context
+                                        .read<DownloadProvider>()
+                                        .setThemeMode(mode);
+                                  }
+                                  setState(() => _showWelcome = true);
+                                },
+                          icon: const Icon(Icons.arrow_forward_rounded),
+                          label: Text(
+                            _showWelcome ? 'Show me around' : 'Continue',
+                          ),
+                        ),
+                        if (!_showWelcome)
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            children: [
+                              TextButton(
+                                onPressed: () => _legal(true),
+                                child: const Text('Privacy'),
+                              ),
+                              TextButton(
+                                onPressed: () => _legal(false),
+                                child: const Text('Terms'),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
-    ],
-  );
+    );
+  }
 }
 
 class _GuideBackground extends StatelessWidget {
@@ -139,36 +325,10 @@ class _GuideBackground extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppTheme.canvas(context),
     body: DownloaderScreen(onNavigateToDownloads: () {}, guideTargets: targets),
-    bottomNavigationBar: NavigationBar(
+    bottomNavigationBar: TurboSaveTabBar(
       key: targets.navigation,
-      backgroundColor: AppTheme.surface(context),
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      height: 72,
       selectedIndex: 0,
-      onDestinationSelected: (_) {},
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home_rounded),
-          label: 'Home',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.downloading_outlined),
-          selectedIcon: Icon(Icons.downloading_rounded),
-          label: 'Activity',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.video_library_outlined),
-          selectedIcon: Icon(Icons.video_library_rounded),
-          label: 'Library',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.tune_rounded),
-          selectedIcon: Icon(Icons.tune_rounded),
-          label: 'Settings',
-        ),
-      ],
+      onSelected: (_) {},
     ),
   );
 }
@@ -203,13 +363,17 @@ class _GuideOverlay extends StatelessWidget {
     builder: (context, constraints) {
       final size = constraints.biggest;
       final highlighted = target?.inflate(7);
-      final bubbleAbove =
-          highlighted != null && highlighted.bottom + 285 > size.height;
-      final top = highlighted == null
-          ? size.height * .22
-          : bubbleAbove
-          ? math.max(24.0, highlighted.top - 250)
-          : math.min(highlighted.bottom + 18, size.height - 260);
+      final padding = MediaQuery.paddingOf(context);
+      final safeTop = padding.top + 60;
+      final safeBottom = size.height - padding.bottom - 12;
+      final above = (highlighted?.top ?? safeTop) - safeTop - 8;
+      final below = safeBottom - (highlighted?.bottom ?? safeTop) - 8;
+      final bubbleAbove = highlighted != null && below < 270 && above > below;
+      final top = bubbleAbove
+          ? safeTop
+          : math.max(safeTop, (highlighted?.bottom ?? safeTop) + 8);
+      final bottom = bubbleAbove ? highlighted.top - 8 : safeBottom;
+      final inset = math.max(16.0, (size.width - 480) / 2);
       final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
       return Material(
@@ -220,33 +384,41 @@ class _GuideOverlay extends StatelessWidget {
               child: CustomPaint(painter: _SpotlightPainter(highlighted)),
             ),
             Positioned(
-              left: 18,
-              right: 18,
-              top: top,
-              child: AnimatedSwitcher(
-                duration: reduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 180),
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween(
-                      begin: const Offset(0, .04),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
+              left: inset,
+              right: inset,
+              top: bottom > top + 100 ? top : safeTop,
+              bottom: math.max(0.0, size.height - bottom),
+              child: Align(
+                alignment: bubbleAbove
+                    ? Alignment.bottomCenter
+                    : Alignment.topCenter,
+                child: SingleChildScrollView(
+                  child: AnimatedSwitcher(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: const Offset(0, .04),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    ),
+                    child: _GuideCard(
+                      key: ValueKey(step),
+                      step: step,
+                      total: total,
+                      data: data,
+                      arrowDown: bubbleAbove,
+                      finishing: finishing,
+                      onNext: onNext,
+                      onPrivacy: onPrivacy,
+                      onTerms: onTerms,
+                    ),
                   ),
-                ),
-                child: _GuideCard(
-                  key: ValueKey(step),
-                  step: step,
-                  total: total,
-                  data: data,
-                  arrowDown: bubbleAbove,
-                  finishing: finishing,
-                  onNext: onNext,
-                  onPrivacy: onPrivacy,
-                  onTerms: onTerms,
                 ),
               ),
             ),
@@ -317,7 +489,7 @@ class _GuideCard extends StatelessWidget {
               arrowDown
                   ? Icons.arrow_downward_rounded
                   : Icons.arrow_upward_rounded,
-              color: AppTheme.brandBlue,
+              color: AppTheme.primary(context),
             ),
             const SizedBox(width: 10),
             Text(
@@ -364,8 +536,8 @@ class _GuideCard extends StatelessWidget {
           ),
         ),
         if (step == total - 1)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
             children: [
               TextButton(onPressed: onPrivacy, child: const Text('Privacy')),
               TextButton(onPressed: onTerms, child: const Text('Terms')),

@@ -1,60 +1,41 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  // Light Palette (Refined Editorial & High-Utility Porcelain)
-  static const Color lightBgCanvas = Color(0xFFF6F6F4);
+  // Light palette.
+  static const Color lightBgCanvas = Color(0xFFF5F7F0);
   static const Color lightBgSurface = Color(0xFFFFFFFF); // Pure White
-  static const Color lightBgElevated = Color(0xFFEDEDE9);
-  static const Color lightBgHover = Color(0xFFE2E8F0); // Slate 200
-  static const Color lightBorder = Color(0xFFE2E2DE);
-  static const Color lightBorderSubtle = Color(0xFFEEF2F6);
-  static const Color lightTextPrimary = Color(0xFF101010);
-  static const Color lightTextSecondary = Color(0xFF555552);
-  static const Color lightTextMuted = Color(0xFF676762);
+  static const Color lightBgElevated = Color(0xFFEDF1E5);
+  static const Color lightBgHover = Color(0xFFE7ECDF);
+  static const Color lightBorder = Color(0xFFD2D9C9);
+  static const Color lightBorderSubtle = Color(0xFFE8ECE3);
+  static const Color lightTextPrimary = Color(0xFF181F13);
+  static const Color lightTextSecondary = Color(0xFF414C39);
+  static const Color lightTextMuted = Color(0xFF526047);
 
-  // Dark Palette (Balanced Obsidian & Midnight Slate - Non-harsh)
-  static const Color darkBgCanvas = Color(0xFF0A0A0A);
-  static const Color darkBgSurface = Color(0xFF171717);
-  static const Color darkBgElevated = Color(0xFF242424);
-  static const Color darkBgHover = Color(0xFF2D2D2D);
-  static const Color darkBorder = Color(0xFF292929);
-  static const Color darkBorderSubtle = Color(0xFF202020);
-  static const Color darkTextPrimary = Color(0xFFF8FAFC);
-  static const Color darkTextSecondary = Color(0xFF94A3B8);
-  static const Color darkTextMuted = Color(0xFF94A3B8);
+  // Black canvas with neutral charcoal surfaces.
+  static const Color darkBgCanvas = Color(0xFF000000);
+  static const Color darkBgSurface = Color(0xFF141414);
+  static const Color darkBgElevated = Color(0xFF212121);
+  static const Color darkBgHover = Color(0xFF2C2C2C);
+  static const Color darkBorder = Color(0xFF505050);
+  static const Color darkBorderSubtle = Color(0xFF303030);
+  static const Color darkTextPrimary = Color(0xFFF8F8F8);
+  static const Color darkTextSecondary = Color(0xFFE0E0E0);
+  static const Color darkTextMuted = Color(0xFFBDBDBD);
 
-  // Intentional Accents (Tailored Royal Blue & Signal Accents)
-  static const Color brandBlue = Color(0xFF5B5CE2); // Signature indigo
-  static const Color brandBlueHover = Color(0xFF4748C8);
-  static const Color brandBlueLight = Color(0xFFF0F0FF);
+  static const Color brandLime = Color(0xFFB7F34A);
+  // The darker green keeps text and focus outlines legible on white.
+  static const Color lightGreenInk = Color(0xFF3A5C12);
 
-  static const Color accentIndigo = Color(0xFF4F46E5);
-  static const Color accentViolet = Color(0xFF7C3AED);
-  static const Color accentCyan = Color(0xFF0284C7);
   static const Color accentEmerald = Color(0xFF059669);
   static const Color accentAmber = Color(0xFFD97706);
   static const Color accentRose = Color(0xFFE11D48);
 
   // Platform Brand Colors
-  static const Color instagramGradientStart = Color(0xFF833AB4);
-  static const Color instagramGradientEnd = Color(0xFFFD1D1D);
   static const Color tiktokColor = Color(0xFF00F2FE);
   static const Color facebookBlue = Color(0xFF1877F2);
   static const Color twitterBlue = Color(0xFF1DA1F2);
   static const Color soundcloudOrange = Color(0xFFFF5500);
-
-  // Gradients (Subtle & Tasteful)
-  static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF6D5DFB), Color(0xFF4263EB)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static const LinearGradient subtleGlassGradient = LinearGradient(
-    colors: [Color(0x0DFFFFFF), Color(0x05FFFFFF)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
 
   // Legacy static aliases for backward compatibility
   static const Color bgCanvas = darkBgCanvas;
@@ -68,7 +49,7 @@ class AppTheme {
   static const Color textMuted = darkTextMuted;
   static const Color borderHairline = Color(0x1FFFFFFF);
   static const Color borderSubtle = darkBorder;
-  static const Color borderFocus = brandBlue;
+  static const Color borderFocus = lightGreenInk;
 
   // Context-aware dynamic helpers
   static bool isDark(BuildContext context) =>
@@ -98,7 +79,8 @@ class AppTheme {
   static Color textMut(BuildContext context) =>
       isDark(context) ? darkTextMuted : lightTextMuted;
 
-  static Color primary(BuildContext context) => brandBlue;
+  static Color primary(BuildContext context) =>
+      Theme.of(context).colorScheme.primary;
 
   // LIGHT THEME SPECIFICATION
   static ThemeData get lightTheme {
@@ -106,14 +88,24 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       scaffoldBackgroundColor: lightBgCanvas,
-      primaryColor: brandBlue,
+      primaryColor: brandLime,
       canvasColor: lightBgCanvas,
       cardColor: lightBgSurface,
       dividerColor: lightBorder,
       colorScheme: const ColorScheme.light(
-        primary: brandBlue,
+        primary: lightGreenInk,
         onPrimary: Colors.white,
-        secondary: accentCyan,
+        secondary: lightGreenInk,
+        primaryContainer: brandLime,
+        onPrimaryContainer: lightTextPrimary,
+        secondaryContainer: brandLime,
+        onSecondaryContainer: lightTextPrimary,
+        tertiary: lightGreenInk,
+        onTertiary: Colors.white,
+        tertiaryContainer: brandLime,
+        onTertiaryContainer: lightTextPrimary,
+        onSurfaceVariant: lightTextSecondary,
+        inversePrimary: brandLime,
         onSecondary: Colors.white,
         surface: lightBgSurface,
         onSurface: lightTextPrimary,
@@ -159,11 +151,18 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: brandBlue, width: 1.8),
+          borderSide: const BorderSide(color: lightGreenInk, width: 1.8),
         ),
         hintStyle: const TextStyle(color: lightTextMuted, fontSize: 13),
       ),
-      filledButtonTheme: _filledButtonTheme,
+      filledButtonTheme: FilledButtonThemeData(
+        style: _filledButtonTheme.style!.merge(
+          FilledButton.styleFrom(
+            backgroundColor: brandLime,
+            foregroundColor: lightTextPrimary,
+          ),
+        ),
+      ),
       snackBarTheme: _snackBarTheme(lightBgSurface, lightTextPrimary),
       pageTransitionsTheme: _pageTransitions,
     );
@@ -175,20 +174,31 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       scaffoldBackgroundColor: darkBgCanvas,
-      primaryColor: brandBlue,
+      primaryColor: darkTextPrimary,
       canvasColor: darkBgCanvas,
       cardColor: darkBgSurface,
       dividerColor: darkBorder,
       colorScheme: const ColorScheme.dark(
-        primary: brandBlue,
-        onPrimary: Colors.white,
-        secondary: Color(0xFF38BDF8),
-        onSecondary: Colors.white,
+        primary: darkTextPrimary,
+        onPrimary: darkBgCanvas,
+        secondary: darkTextPrimary,
+        onSecondary: darkBgCanvas,
+        primaryContainer: darkBgHover,
+        onPrimaryContainer: darkTextPrimary,
+        secondaryContainer: darkBgHover,
+        onSecondaryContainer: darkTextPrimary,
+        tertiary: darkTextPrimary,
+        onTertiary: darkBgCanvas,
+        tertiaryContainer: darkBgHover,
+        onTertiaryContainer: darkTextPrimary,
+        onSurfaceVariant: darkTextSecondary,
+        inversePrimary: Color(0xFF595959),
         surface: darkBgSurface,
+        surfaceTint: Colors.transparent,
         onSurface: darkTextPrimary,
         surfaceContainerHighest: darkBgElevated,
-        error: accentRose,
-        onError: Colors.white,
+        error: Color(0xFFFFB4AB),
+        onError: Color(0xFF601410),
         outline: darkBorder,
       ),
       fontFamily: 'Manrope',
@@ -228,7 +238,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: brandBlue, width: 1.8),
+          borderSide: const BorderSide(color: darkTextSecondary, width: 1.8),
         ),
         hintStyle: const TextStyle(color: darkTextMuted, fontSize: 13),
       ),
@@ -282,8 +292,6 @@ class AppTheme {
 
   static final FilledButtonThemeData _filledButtonTheme = FilledButtonThemeData(
     style: FilledButton.styleFrom(
-      backgroundColor: brandBlue,
-      foregroundColor: Colors.white,
       minimumSize: const Size(0, 50),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
       textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),

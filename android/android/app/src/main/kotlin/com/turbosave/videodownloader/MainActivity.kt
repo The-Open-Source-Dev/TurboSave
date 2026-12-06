@@ -28,6 +28,8 @@ class MainActivity : FlutterActivity() {
     private val extracting = AtomicBoolean(false)
     private var shareChannel: MethodChannel? = null
     private var permissionRequest: Pair<MethodCall, MethodChannel.Result>? = null
+    private var folderRequest: MethodChannel.Result? = null
+    private val folders by lazy { DownloadFolders(applicationContext) }
     private val saved by lazy { getSharedPreferences("native_transfers_v1", MODE_PRIVATE) }
     private val downloads by lazy { getSystemService(DOWNLOAD_SERVICE) as DownloadManager }
     private val adaptive by lazy { AdaptiveTransfers(applicationContext, downloads) }
@@ -71,12 +73,38 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(engine.dartExecutor.binaryMessenger, "turbosave/folders").setMethodCallHandler { call, result ->
+            if (call.method == "downloadFolder") {
+                result.success(folders.label())
+            } else if (call.method == "chooseDownloadFolder") {
+                if (folderRequest != null) {
+                    result.error("BUSY", "Finish choosing the download folder first.", null)
+                } else {
+                    folderRequest = result
+                    try {
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        ), FOLDER_REQUEST)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        folderRequest = null
+                        result.error("FOLDER_UNAVAILABLE", "Android Files is unavailable.", null)
+                    }
+                }
+            } else if (call.method == "resetDownloadFolder") {
+                runCatching { folders.reset() }.fold(result::success) {
+                    result.error("FOLDER_UNAVAILABLE", "Could not reset the download folder.", null)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, "turbosave/downloads").setMethodCallHandler { call, result ->
             if (call.method == "supportsAdaptive") {
                 result.success(Build.VERSION.SDK_INT >= 29)
             } else if (call.method == "supportsClipping") {
                 result.success(Build.VERSION.SDK_INT >= 29)
-            } else if (call.method == "enqueue" && Build.VERSION.SDK_INT <= 28 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            } else if (call.method == "enqueue" && folders.selected() == null && Build.VERSION.SDK_INT <= 28 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                 if (permissionRequest != null) { result.error("BUSY", "Finish the storage permission request first.", null) }
                 else { permissionRequest = Pair(call, result); requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 6104) }
             } else dispatch(call, result)
@@ -129,6 +157,30 @@ class MainActivity : FlutterActivity() {
         value.action = Intent.ACTION_MAIN; value.removeExtra(Intent.EXTRA_TEXT)
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != FOLDER_REQUEST) return
+        val pending = folderRequest ?: return
+        folderRequest = null
+        val folder = data?.data
+        if (resultCode != RESULT_OK || folder == null) {
+            pending.success(null)
+            return
+        }
+        try {
+            workers.execute {
+                val selected = runCatching { folders.choose(folder, data.flags) }
+                runOnUiThread {
+                    selected.fold(pending::success) {
+                        pending.error("FOLDER_UNAVAILABLE", "Could not use that folder. Choose a writable folder in Android Files.", null)
+                    }
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            pending.error("BUSY", "Wait for the current operation to finish.", null)
+        }
+    }
+
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code != 6104) return
@@ -140,7 +192,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun dispatch(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("extract", "inspect", "thumbnail", "previewClip", "enqueue", "query", "cancel", "reconcile", "open", "share", "openGallery")) { result.notImplemented(); return }
+        if (call.method !in setOf("extract", "inspect", "thumbnail", "previewClip", "enqueue", "query", "cancel", "reconcile", "open", "share", "openGallery", "openAudioPlaylist")) { result.notImplemented(); return }
         val budget = NetworkBudget()
         try {
             workers.execute {
@@ -156,6 +208,7 @@ class MainActivity : FlutterActivity() {
                         "reconcile" -> { reconcile(call, budget); null }
                         "open", "share" -> { openFile(call); null }
                         "openGallery" -> { openGallery(call); null }
+                        "openAudioPlaylist" -> { openAudioPlaylist(call); null }
                         else -> null
                     }
                     runOnUiThread {
@@ -287,13 +340,20 @@ class MainActivity : FlutterActivity() {
         val title = (call.argument<String>("name") ?: "TurboSave media").replace(Regex("[\\p{Cntrl}/\\\\:*?\"<>|]"), "_").trim().trim('.').take(85).ifBlank { "TurboSave media" }
         val rangeName = clip?.let { "-clip-${it.startMs}ms-${it.endMs}ms" }.orEmpty()
         val name = "$title$rangeName-${UUID.randomUUID().toString().take(8)}.$ext"
+        val folder = folders.selected()
+        val mime = metadata["mime"].toString()
         val wifiOnly = call.argument<Boolean>("wifiOnly") == true
         val relay = DownloadRelayService.register(applicationContext, value, headers, wifiOnly, clip = clip)
         val request = DownloadManager.Request(relay)
             .setTitle(title).setDescription(if (clip == null) "TurboSave · ${ext.uppercase()}" else "TurboSave · Video clip")
-            .setMimeType(metadata["mime"].toString())
-            .apply { if (audioUrl == null) setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "TurboSave/$name")
-                else setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, "adaptive-$name") }
+            .setMimeType(mime)
+            .apply {
+                when {
+                    audioUrl != null -> setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, "adaptive-$name")
+                    folder != null -> setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, "folder-$name")
+                    else -> setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "TurboSave/$name")
+                }
+            }
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setAllowedOverMetered(call.argument<Boolean>("wifiOnly") != true)
             .setAllowedOverRoaming(false)
@@ -301,10 +361,12 @@ class MainActivity : FlutterActivity() {
         budget.check()
         val id = downloads.enqueue(request)
         try {
+            folder?.let { folders.assign(id, it, name, mime) }
             DownloadRelayService.attach(applicationContext, relay, id)
             records.add(id)
         } catch (failure: Exception) {
             downloads.remove(id)
+            folders.discard(id)
             throw failure
         }
         if (audioMetadata != null) {
@@ -327,6 +389,7 @@ class MainActivity : FlutterActivity() {
                 downloads.remove(id)
                 audioId?.let { downloads.remove(it) }
                 adaptive.discard(id)
+                folders.discard(id)
                 records.forget(id)
                 throw failure
             }
@@ -351,11 +414,16 @@ class MainActivity : FlutterActivity() {
 
     private fun snapshot(id: Long): Map<String, Any?> {
         if (!records.contains(id)) return mapOf("id" to id, "status" to "unknown")
+        folders.completed(id)?.let { return it }
         if (id.toString() in saved.getStringSet("legacy_interrupted", emptySet())!!) {
             return mapOf("id" to id, "status" to "failed", "uri" to null,
                 "error" to "A connection security update stopped this unfinished download. Retry to use the secure connection.")
         }
-        if (adaptive.get(id) != null) return adaptive.query(id)
+        if (adaptive.get(id) != null) {
+            val result = adaptive.query(id)
+            return if (result["status"] == "completed") folders.finish(id, downloads, adaptive) ?: result else result
+        }
+        folders.finish(id, downloads, adaptive)?.let { return it }
         downloads.query(DownloadManager.Query().setFilterById(id)).use { cursor ->
             if (!cursor.moveToFirst()) return mapOf("id" to id, "status" to "failed", "error" to "This Android download record was removed.")
             val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
@@ -401,6 +469,7 @@ class MainActivity : FlutterActivity() {
     private fun cancel(id: Long) {
         require(records.contains(id)) { "This download does not belong to this app." }
         if (adaptive.get(id) != null) adaptive.cancel(id) else downloads.remove(id)
+        folders.discard(id)
         records.forget(id)
     }
 
@@ -421,6 +490,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+            removable.forEach(folders::discard)
             removable
         }
     }
@@ -429,17 +499,47 @@ class MainActivity : FlutterActivity() {
         val uri = Uri.parse(call.argument<String>("uri") ?: "")
         require(uri.scheme == "content") { "Only files saved by TurboSave can be opened." }
         val id = (call.argument<Number>("id") ?: error("Missing download ID")).toLong()
-        records.requireUri(id, uri.toString()) { adaptive.finalUri(it) ?: downloads.getUriForDownloadedFile(it)?.toString() }
+        records.requireUri(id, uri.toString()) { folders.finalUri(it) ?: adaptive.finalUri(it) ?: downloads.getUriForDownloadedFile(it)?.toString() }
         require(snapshot(id)["status"] == "completed") { "This file is not available." }
         val mime = call.argument<String>("mimeType").orEmpty()
         require(isViewableMime(mime)) { "This media type is not supported." }
         runOnUiThread {
             try {
                 val action = if (call.method == "share") Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newRawUri("TurboSave media", uri) }
+                    else if (mime.startsWith("audio/")) AudioPlaybackActivity.intent(this, arrayListOf(uri))
                     else Intent(this, PlayerActivity::class.java).setDataAndType(uri, mime)
                 action.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 startActivity(if (call.method == "share") Intent.createChooser(action, "Share saved media") else action)
             } catch (_: Exception) { android.widget.Toast.makeText(this, "TurboSave could not open this file.", android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun openAudioPlaylist(call: MethodCall) {
+        val items = call.argument<List<*>>("items").orEmpty()
+        require(items.size in 1..100) { "Choose between 1 and 100 audio files." }
+        val uris = arrayListOf<Uri>()
+        for (item in items) {
+            require(item is Map<*, *>) { "Invalid audio track." }
+            val id = (item["id"] as? Number)?.toLong() ?: error("Missing download ID.")
+            val uri = Uri.parse(item["uri"] as? String ?: error("Missing saved audio URI."))
+            require(uri.scheme == "content") { "Only saved audio files can be opened." }
+            val available = runCatching {
+                records.requireUri(id, uri.toString()) {
+                    folders.finalUri(it) ?: downloads.getUriForDownloadedFile(it)?.toString()
+                }
+                snapshot(id)["status"] == "completed" && contentResolver.getType(uri)?.startsWith("audio/") == true
+            }.getOrDefault(false)
+            if (available) uris.add(uri)
+        }
+        require(uris.isNotEmpty()) { "No tracks in this playlist are available." }
+        runOnUiThread {
+            if (!isDestroyed) {
+                try {
+                    startActivity(AudioPlaybackActivity.intent(this, uris))
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(this, "TurboSave could not open this playlist.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
@@ -448,7 +548,7 @@ class MainActivity : FlutterActivity() {
         val uris = ArrayList<Uri>()
         for (item in items) {
             val uri = Uri.parse(item.uri)
-            records.requireUri(item.id, item.uri) { downloads.getUriForDownloadedFile(it)?.toString() }
+            records.requireUri(item.id, item.uri) { folders.finalUri(it) ?: downloads.getUriForDownloadedFile(it)?.toString() }
             require(snapshot(item.id)["status"] == "completed") { "A slideshow image is not available." }
             uris.add(uri)
         }
@@ -470,12 +570,15 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        folderRequest?.error("CLOSED", "The app closed before the folder was selected.", null)
+        folderRequest = null
         permissionRequest?.second?.error("CLOSED", "The app closed before the permission request finished.", null)
         permissionRequest = null; shareChannel?.setMethodCallHandler(null); shareChannel = null
         workers.shutdownNow()
         super.onDestroy()
     }
     companion object {
+        private const val FOLDER_REQUEST = 6106
         private val PYTHON_LOCK = Any()
         fun isMediaBytes(bytes: ByteArray): Boolean {
             return hasMediaSignature(bytes)

@@ -19,7 +19,7 @@ class DownloadsScreen extends StatelessWidget {
         .length;
     final running = tasks.length - failed;
     return _Page(
-      title: 'Activity',
+      title: 'Downloads',
       subtitle: tasks.isEmpty
           ? 'Nothing downloading right now.'
           : running == 0
@@ -102,7 +102,7 @@ class _TaskCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${task.format.label} · $status${task.clip == null ? '' : '\n${task.clip!.label}'}',
+                        '${task.format.label} · $status',
                         style: TextStyle(
                           fontSize: 11,
                           color: AppTheme.textMut(context),

@@ -51,8 +51,8 @@ class _SupportedSitesScreenState extends State<SupportedSitesScreen> {
             const SizedBox(height: 16),
             Text(
               SupportedSitesData.linkLabel(site),
-              style: const TextStyle(
-                color: AppTheme.brandBlue,
+              style: TextStyle(
+                color: AppTheme.primary(context),
                 fontWeight: FontWeight.w800,
               ),
             ),

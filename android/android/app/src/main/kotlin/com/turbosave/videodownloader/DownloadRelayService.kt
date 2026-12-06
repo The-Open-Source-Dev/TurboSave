@@ -321,6 +321,8 @@ class DownloadRelayService : JobService() {
             recoverUnattached()
             val downloads = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             adaptive.resumePending()
+            val folders = DownloadFolders(applicationContext)
+            folders.pendingIds().forEach { folders.finish(it, downloads, adaptive) }
             for (token in routes.keys().asSequence().toList()) {
                 val route = routes.getJSONObject(token)
                 val id = route.getLong("id")
