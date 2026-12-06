@@ -4,14 +4,14 @@
 
 **Save videos and audio for offline playback.** Paste a link, pick a format and quality, and save the file on your device. TurboSave is free and open source. No TurboSave account required.
 
-**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.9/TurboSave-Desktop-0.8.0-beta.9-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.9/TurboSave-Desktop-0.8.0-beta.9-portable.exe) · [Android Open APK](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/android-v1.5.5/TurboSave-Open-1.5.5.apk) · [All releases](https://github.com/The-Open-Source-Dev/TurboSave/releases)
+**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.9/TurboSave-Desktop-0.8.0-beta.9-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0-beta.9/TurboSave-Desktop-0.8.0-beta.9-portable.exe) · [Android APKs](https://github.com/The-Open-Source-Dev/TurboSave/releases)
 
 ## Get TurboSave
 
 | Platform | Version | What’s available |
 | --- | --- | --- |
 | **Windows 10/11 x64** | `0.8.0-beta.9` | [Installer, portable app, matching source and SHA-256 checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.9) |
-| **Android** | `1.5.5+15` | [Restricted and Open APKs, source and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.5) · [Build instructions](android/README.md) |
+| **Android** | `1.5.6+16` | [Restricted and Open APKs, source and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases) · [Build instructions](android/README.md) |
 
 The Windows beta is unsigned. First-time setup needs internet to download and verify the required tools. The Windows download links point to the published beta. Changes on the main branch can be newer than that build. The Android APKs are signed for this public release. An older APK signed with a different key requires a fresh install.
 

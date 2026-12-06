@@ -1,8 +1,10 @@
 # TurboSave Android
 
-Flutter Android app with local yt-dlp/Python extraction and Android-managed downloads. Current source version: **1.5.5+15**. The current source includes repairs and a reconstructed native bridge.
+Flutter Android app with local yt-dlp/Python extraction and Android-managed downloads. Current source version: **1.5.6+16**.
 
-The [Android 1.5.5 release](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.5) improves download tracking after a storage-write failure, restores supported public source links in Library, and limits gallery image decoding. The release includes signed Restricted and Open APKs for ARM32 and ARM64. If an older copy was signed with a different key, Android requires a fresh install of this release. See [release readiness](RELEASE_READINESS.md) for device testing.
+Get the signed Restricted or Open APK for ARM32 and ARM64 from [GitHub Releases](https://github.com/The-Open-Source-Dev/TurboSave/releases). Install 1.5.6 over a signed 1.5.5 release of the same edition. An older copy signed with a different key needs a fresh install.
+
+From 1.5.6 onward, open **Settings → About → Check for updates**. TurboSave checks GitHub when you tap the button. If a newer build for your edition is available, tap **Download APK**, open the downloaded file, and confirm the update in Android. The download stays in the browser and Android verifies the APK before installation. See [release readiness](RELEASE_READINESS.md) for device testing.
 
 Restricted and Open editions install side by side and support ARM 32-bit and ARM 64-bit phones. Restricted blocks identified YouTube/adult sources; Open has no such domain filter. Access permissions, DRM and source availability still apply. Share a text link, review details/quality, then explicitly start downloading. Browser previews cannot verify Android extraction, sharing or background behavior.
 

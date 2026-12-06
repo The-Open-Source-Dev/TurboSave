@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/legal_content.dart';
-import '../services/media_policy.dart';
 import '../providers/download_provider.dart';
+import '../services/github_updates.dart';
+import '../services/media_policy.dart';
 import '../theme/app_theme.dart';
 import 'legal_screen.dart';
 import 'onboarding_screen.dart';
@@ -11,6 +13,69 @@ import 'supported_sites_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
+
+  Future<void> _checkUpdates(BuildContext context) async {
+    Future<({String installed, String edition, String? available})?>? check;
+    final version = await showDialog<String>(
+      context: context,
+      builder: (context) => FutureBuilder(
+        future: check ??= GitHubUpdates.check(),
+        builder: (context, snapshot) {
+          final checking = snapshot.connectionState != ConnectionState.done;
+          final update = snapshot.data;
+          final available = update?.available;
+          final String message;
+          if (snapshot.hasError) {
+            message =
+                'Could not check GitHub. Check your connection and try again.';
+          } else if (update == null) {
+            message =
+                'Update downloads are available in the GitHub release edition.';
+          } else if (available == null) {
+            message =
+                'You have the latest ${update.edition} release (version ${update.installed}).';
+          } else {
+            message =
+                'Download the ${update.edition} APK from GitHub, then open it and confirm the update in Android.';
+          }
+          return AlertDialog(
+            title: Text(
+              available == null
+                  ? 'Check for updates'
+                  : 'TurboSave $available is available',
+            ),
+            content: checking
+                ? const LinearProgressIndicator(
+                    semanticsLabel: 'Checking GitHub for updates',
+                  )
+                : Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+              if (available != null)
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, available),
+                  child: const Text('Download APK'),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    if (version == null || !context.mounted) return;
+    try {
+      await GitHubUpdates.openDownload(version);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open the GitHub download in your browser.'),
+        ),
+      );
+    }
+  }
 
   void _legal(BuildContext context, bool privacy) => Navigator.push(
     context,
@@ -198,6 +263,15 @@ class SettingsScreen extends StatelessWidget {
                         title: 'Version',
                         value: LegalContent.version,
                       ),
+                      if (!kIsWeb &&
+                          defaultTargetPlatform == TargetPlatform.android) ...[
+                        const _Divider(),
+                        _ActionRow(
+                          icon: Icons.system_update_outlined,
+                          title: 'Check for updates',
+                          onTap: () => _checkUpdates(context),
+                        ),
+                      ],
                       if (LegalContent.supportEmail.isNotEmpty) ...[
                         const _Divider(),
                         const _InfoRow(

@@ -49,6 +49,28 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "turbosave/updates").setMethodCallHandler { call, result ->
+            val edition = if (BuildConfig.RESTRICTED_SOURCES) "Restricted" else "Open"
+            val release = BuildConfig.BUILD_TYPE == "release"
+            when (call.method) {
+                "releaseInfo" -> result.success(if (release) mapOf("version" to BuildConfig.VERSION_NAME, "edition" to edition) else null)
+                "openDownload" -> {
+                    val version = call.arguments as? String
+                    if (!release || version == null || !Regex("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}").matches(version)) {
+                        result.error("UPDATE_UNAVAILABLE", "This update is unavailable.", null)
+                    } else {
+                        val url = Uri.parse("https://github.com/The-Open-Source-Dev/TurboSave/releases/download/android-v$version/TurboSave-$edition-$version.apk")
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+                            result.success(null)
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            result.error("BROWSER_UNAVAILABLE", "Could not find a browser.", null)
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, "turbosave/downloads").setMethodCallHandler { call, result ->
             if (call.method == "supportsAdaptive") {
                 result.success(Build.VERSION.SDK_INT >= 29)

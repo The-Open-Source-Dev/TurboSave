@@ -4,7 +4,7 @@ class LegalContent {
   static const developer = String.fromEnvironment('TURBOSAVE_DEVELOPER_NAME');
   static const supportEmail = String.fromEnvironment('TURBOSAVE_SUPPORT_EMAIL');
   static const privacyUrl = String.fromEnvironment('TURBOSAVE_PRIVACY_URL');
-  static const version = '1.5.3';
+  static const version = '1.5.6';
 
   static String get privacy =>
       '''TurboSave Privacy Policy
