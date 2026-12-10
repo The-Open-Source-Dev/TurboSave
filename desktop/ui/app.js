@@ -29,19 +29,11 @@ playlistView.append(template('<p class="lead">Preview a YouTube playlist. Choose
 batch.after(playlistView);
 $('#view-settings').prepend(template('<article class="settings-card"><div><h2>Quick guide</h2><p>Replay the tutorial without changing your setup.</p></div><button id="settings-guide" type="button" class="quiet">Replay tutorial</button></article>'));
 $('#download-profile option[value="fast"]').textContent='High — up to 8 media fragments';$('#theme option[value="system"]').textContent='Follow device theme';
-$('#engine-update-status').before(template('<label class="setting-check"><input id="daily-engine-checks" type="checkbox" checked> Check engine versions daily</label><p>Checks contact the publishers. Available updates install only when you choose. Missing tools are repaired automatically.</p><div class="about-links"><button id="repair-tools" type="button" class="quiet">Repair missing tools</button><button id="check-all-tools" type="button" class="quiet">Check all engines</button></div><div id="tool-updates"></div>'));
-$('#engine-versions').nextElementSibling.textContent='TurboSave downloads verified tools from their publishers and keeps them in its own data folder.';
-$('#use-bundled-engine').remove();
 const setupPanel=element('section','settings-card stack');
 setupPanel.id='tool-setup';setupPanel.hidden=true;setupPanel.setAttribute('aria-labelledby','setup-title');
 setupPanel.append(template('<h2 id="setup-title">Set up download tools</h2><p>TurboSave downloads and verifies missing tools. You can also use original publisher files copied from another PC.</p><p id="setup-status" role="status" aria-live="polite"></p><button id="setup-retry" class="primary" type="button" hidden>Retry setup</button>'));
 $('main').prepend(setupPanel);
 $('#setup-retry').addEventListener('click',()=>action(()=>window.turbo.repairTools()));
-const engineNotice=element('section','settings-card stack');
-engineNotice.id='engine-update-notice';engineNotice.hidden=true;engineNotice.setAttribute('aria-labelledby','engine-update-title');
-engineNotice.append(template('<h2 id="engine-update-title">Update available</h2><p id="engine-update-message" role="status" aria-live="polite"></p><p id="engine-update-hint"></p><div class="about-links"><button id="engine-update-install" class="primary" type="button">Install update</button><button id="engine-update-later" class="quiet" type="button">Later</button></div>'));
-$('main').prepend(engineNotice);
-const dismissedEngineUpdates=new Set();let installingEngineUpdate=false;
 document.body.append(template('<dialog id="tutorial-offer" class="welcome"><h2>Want a quick tour?</h2><p>Three short steps cover downloads, batches and playlists.</p><div class="guide-actions"><button id="tutorial-skip" class="quiet" type="button">Skip</button><button id="tutorial-show" class="primary" type="button">Show tutorial</button></div></dialog><dialog id="source-choice" class="welcome"><h2>Video or playlist?</h2><p>This link includes a playlist. Choose what you want to save.</p><div class="guide-actions"><button id="source-single" class="quiet" type="button">Just this video</button><button id="source-playlist" class="primary" type="button">Preview playlist</button></div></dialog>'));
 const systemTheme=window.matchMedia?.('(prefers-color-scheme: dark)');
 function applyTheme(preference='system'){document.documentElement.dataset.theme=preference==='system'?(systemTheme?.matches?'dark':'light'):preference;$('#theme').value=preference;}
@@ -377,31 +369,38 @@ function renderJobs(){
   }
   if(focusJob&&focusAction){const card=[...target.children].find(el=>el.dataset.jobId===focusJob);[...(card?.querySelectorAll('button')||[])].find(el=>el.dataset.action===focusAction&&!el.disabled)?.focus({preventScroll:true});}
 }
-function renderToolUpdates(){
-  const target=$('#tool-updates');target.replaceChildren();
-  for(const kind of ['ffmpeg','node']){
-    const result=state.engineUpdates?.results?.find(r=>r.kind===kind),row=element('div','engine-row'),copy=element('span',null,result?.error||`${kind}: ${result?.latest?'latest '+result.latest:'No update check yet'}`);
-    row.append(copy,button(`Install ${kind} update`,async()=>{const info=await window.turbo.installTool(kind);notify(info.message);}));target.append(row);
-  }
+let checkingEngines=false,updatingEngines=false,checkingApp=false,updatingApp=false;
+let engineUpdateMessage='',appUpdateMessage='';
+function updatesBusy(){
+  return state.initializing||state.maintenance||state.updateBusy||state.activeId||state.visualChecking;
 }
-function renderEngineNotice(){
-  const info=state.engineUpdates?.results?.find(result=>['yt-dlp','ffmpeg'].includes(result.kind)&&result.available&&!dismissedEngineUpdates.has(`${result.kind}:${result.latest}`));
-  engineNotice.hidden=!info||!!state.initializing;
-  if(!info)return;
-  const key=`${info.kind}:${info.latest}`,text=`${info.kind} ${info.latest} is available. Would you like to install the update?`;
-  if($('#engine-update-message').textContent!==text)$('#engine-update-message').textContent=text;
-  const busy=!state.ready||!!state.activeId||!!state.visualChecking;
-  $('#engine-update-hint').textContent=installingEngineUpdate?'Downloading and verifying the update…':busy?'Finish or pause downloads and source checks before installing.':'Your current tools stay in use until you choose to install.';
-  $('#engine-update-install').disabled=busy||installingEngineUpdate;
-  $('#engine-update-install').textContent=installingEngineUpdate?'Installing…':'Install update';
-  $('#engine-update-later').disabled=installingEngineUpdate;
-  $('#engine-update-later').onclick=()=>{dismissedEngineUpdates.add(key);renderEngineNotice();};
-  $('#engine-update-install').onclick=()=>action(async()=>{
-    if(installingEngineUpdate)return;
-    installingEngineUpdate=true;renderEngineNotice();
-    try{const result=await(info.kind==='yt-dlp'?window.turbo.installEngine():window.turbo.installTool(info.kind));notify(result.message);}
-    finally{installingEngineUpdate=false;renderEngineNotice();}
-  });
+function renderUpdates(){
+  if(!state)return;
+  const results=state.engineUpdates?.results||[];
+  const target=$('#tool-updates');target.replaceChildren();
+  for(const kind of ['yt-dlp','ffmpeg','node']){
+    const result=results.find(item=>item.kind===kind);
+    const current=(state.versions?.[kind]||result?.current||'Not available').replace(/^ffmpeg version ([\d.]+).*$/,'$1');
+    let version=current;
+    if(result?.error)version+= ' · Check unavailable';
+    else if(result?.available)version+=` → ${result.latest}`;
+    else if(result?.latest)version+=' · Up to date';
+    const row=element('div','engine-row');row.append(element('b',null,kind),element('span',null,version));target.append(row);
+  }
+  $('#check-all-tools').disabled=checkingEngines||updatingEngines||Boolean(state.maintenance);
+  $('#install-all-tools').disabled=checkingEngines||updatingEngines||Boolean(updatesBusy())||
+    !results.some(item=>item.available&&!item.error);
+  $('#engine-update-status').textContent=state.toolStatus||engineUpdateMessage||state.engineUpdateWarning||'';
+  const info=state.appUpdate;
+  const available=Boolean(info?.available);
+  $('#app-current-version').textContent=`Current version ${info?.current||state.version||$('#version').textContent}`;
+  $('#app-update-banner').hidden=!available;
+  $('#app-update-banner-message').textContent=available?`TurboSave ${info.latest} is available`:'';
+  $('#app-update-now').hidden=!available;
+  const appDisabled=checkingApp||updatingApp||(info?.verifiedInstaller&&Boolean(updatesBusy()));
+  $('#app-update-now').disabled=$('#banner-update-now').disabled=Boolean(appDisabled);
+  $('#check-app-update').disabled=checkingApp||updatingApp;
+  $('#app-update-status').textContent=appUpdateMessage||(available?info.verificationMessage||'':info?.message||'');
 }
 let youtubeBusy=false,youtubeError='';
 function renderYouTube(){const connection=state?.youtube||{};$('#youtube-status').textContent=youtubeError||connection.warning||(connection.needsReconnect?'Reconnect needed. Verify in Firefox, then remember the session again.':connection.connected?'Session remembered on this PC.':'Not connected. Public links do not need a connection.');$('#youtube-connect').textContent=connection.connected?'Reconnect YouTube':'Connect YouTube';$('#youtube-connect').disabled=youtubeBusy||!!state?.initializing||!!state?.maintenance;$('#youtube-disconnect').hidden=!connection.connected;$('#youtube-disconnect').disabled=youtubeBusy||!!state?.maintenance;}
@@ -416,38 +415,47 @@ function update(value){const wasSettingUp=state&&(state.initializing||state.main
   for(const c of Object.values(composers)){if(c.directory===previousDefault&&!c.media)c.directory=state.downloadsDir;c.sync();}
   $('#settings-folder').textContent=state.downloadsDir;$('#engine-status').textContent=state.maintenance?'UPDATING':state.ready?'READY':state.initializing?'CHECKING…':'NEEDS ATTENTION';$('#version').textContent=state.version?'· '+state.version:'';
   const p=state.settings||{};applyTheme(p.theme||'system');$('#download-profile').value=p.downloadProfile||'fast';$('#speed-limit').value=String(p.speedLimit||0);$('#daily-engine-checks').checked=p.dailyEngineChecks!==false;$('#minimize-tray').checked=p.minimizeToTray===true;$('#completion-notifications').checked=p.notifications===true;
-  if(state.engineUpdateWarning||state.toolStatus)$('#engine-update-status').textContent=state.toolStatus||state.engineUpdateWarning;
-  const engines=$('#engine-versions');engines.replaceChildren();for(const [name,version]of Object.entries(state.versions||{})){const row=element('div','engine-row');row.append(element('b',null,name),element('span',null,version));engines.append(row);}
-  const settingUp=!state.initializing&&(!!state.toolStatus||!state.ready&&!state.maintenance||!!state.bootError);
+  const settingUp=!state.initializing&&(!state.ready&&!state.maintenance||Boolean(state.bootError)||Boolean(state.toolStatus&&!state.onboardingComplete));
   $('#setup-status').textContent=state.toolStatus||state.bootError||state.engineUpdateWarning||'Download tools need attention. Choose Retry setup.';
   $('#setup-retry').hidden=!!(state.initializing||state.maintenance||state.bootError);
   setupPanel.hidden=!settingUp;
   if(state.initializing)message('');else if(state.maintenance)message(state.toolStatus||'Updating download tools…');else if(!state.ready)message(state.bootError||state.engineUpdateWarning||'Open Settings to retry setup.',true);else if(wasSettingUp)message('');
-  renderJobs();renderDrafts();renderWelcome();renderPlaylistGroups();renderToolUpdates();renderEngineNotice();renderYouTube();playlistSelection();syncClipper();$('#playlist-folder').textContent=playlistState.directory||state.downloadsDir||'';$('#playlist-fetch').disabled=playlistState.busy||!state.ready||!state.onboardingComplete;
+  renderJobs();renderDrafts();renderWelcome();renderPlaylistGroups();renderUpdates();renderYouTube();playlistSelection();syncClipper();$('#playlist-folder').textContent=playlistState.directory||state.downloadsDir||'';$('#playlist-fetch').disabled=playlistState.busy||!state.ready||!state.onboardingComplete;
 }
 window.turbo.subscribe(update);window.turbo.state().then(update).catch(error=>message(error.message,true));
 document.addEventListener('keydown',event=>{if($('#welcome').open||$('#guide-dialog').open)return;if(event.ctrlKey&&event.key.toLowerCase()==='l'){event.preventDefault();view(workflow);const input=workflow==='playlists'?$('#playlist-url'):composers[workflow].q('source-url');input.focus();input.select();}if(event.ctrlKey&&event.key.toLowerCase()==='j'){event.preventDefault();view('activity');}});
 for(const id of ['history-search','history-status','history-kind'])$('#'+id).addEventListener(id==='history-search'?'input':'change',renderJobs);
 for(const [id,key,type]of [['theme','theme','value'],['download-profile','downloadProfile','value'],['speed-limit','speedLimit','number'],['daily-engine-checks','dailyEngineChecks','checked'],['minimize-tray','minimizeToTray','checked'],['completion-notifications','notifications','checked']])$('#'+id).addEventListener('change',()=>action(()=>window.turbo.settings({[key]:type==='number'?Number($('#'+id).value):$('#'+id)[type]})));
-async function updateAction(control,statusId,work){control.disabled=true;$('#'+statusId).textContent='Checking…';try{await work();}catch(error){$('#'+statusId).textContent=error.message;}finally{if(control.id!=='install-engine-update')control.disabled=false;}}
-$('#check-engine-update').addEventListener('click',event=>updateAction(event.currentTarget,'engine-update-status',async()=>{const info=await window.turbo.checkUpdates('yt-dlp');$('#engine-update-status').textContent=info.available?`yt-dlp ${info.latest} is available (current: ${info.current}).`:`No newer stable release found. Current: ${info.current}.`;$('#install-engine-update').disabled=!info.available;}));
-$('#install-engine-update').addEventListener('click',event=>updateAction(event.currentTarget,'engine-update-status',async()=>{const info=await window.turbo.installEngine();$('#engine-update-status').textContent=info.message;$('#install-engine-update').disabled=true;}));
-const installAppButton=element('button','quiet','Install verified update');
-installAppButton.type='button';installAppButton.hidden=true;
-$('#open-app-release').before(installAppButton);
-installAppButton.addEventListener('click',()=>updateAction(installAppButton,'app-update-status',async()=>{
-  $('#app-update-status').textContent='Downloading and verifying the installer…';
-  const result=await window.turbo.installAppUpdate();
-  $('#app-update-status').textContent=result.cancelled?'Update cancelled.':'Verified Windows Setup opened.';
-}));
-$('#check-app-update').addEventListener('click',event=>updateAction(event.currentTarget,'app-update-status',async()=>{
-  installAppButton.hidden=true;
-  const info=await window.turbo.checkUpdates('app');
-  installAppButton.hidden=!info.verifiedInstaller;
-  $('#app-update-status').textContent=info.available?`TurboSave ${info.latest} is available. ${info.verificationMessage||(info.verifiedInstaller?'Install the verified update or open the release page.':'Open the release page to download.')}`:info.message;
-  $('#open-app-release').disabled=!info.available;
-}));
-$('#open-app-release').addEventListener('click',()=>action(()=>window.turbo.openAppRelease()));
+async function updateAction(control,statusId,work){
+  control.disabled=true;
+  $('#'+statusId).textContent='Checking…';
+  try{await work();}catch(error){$('#'+statusId).textContent=error.message;}finally{control.disabled=false;}
+}
+$('#check-app-update').addEventListener('click',async()=>{
+  checkingApp=true;appUpdateMessage='Checking for an app update…';renderUpdates();
+  try{
+    const appUpdate=await window.turbo.checkUpdates('app');
+    state={...state,appUpdate};appUpdateMessage='';
+  }catch(error){appUpdateMessage=error.message;}
+  finally{checkingApp=false;renderUpdates();}
+});
+async function installAppUpdate(){
+  if(!state?.appUpdate?.available||updatingApp)return;
+  updatingApp=true;
+  appUpdateMessage=state.appUpdate.verifiedInstaller?'Downloading and verifying the installer…':'Opening the release page…';
+  renderUpdates();
+  try{
+    if(state.appUpdate.verifiedInstaller){
+      const result=await window.turbo.installAppUpdate();
+      appUpdateMessage=result.cancelled?'Update cancelled.':'Installing update. TurboSave will reopen.';
+    }else{
+      await window.turbo.openAppRelease();
+      appUpdateMessage='Release page opened.';
+    }
+  }catch(error){appUpdateMessage=error.message;notify(error.message);}
+  finally{updatingApp=false;renderUpdates();}
+}
+for(const id of ['app-update-now','banner-update-now'])$('#'+id).addEventListener('click',installAppUpdate);
 $('#export-diagnostics').addEventListener('click',event=>updateAction(event.currentTarget,'diagnostics-status',async()=>{const result=await window.turbo.exportDiagnostics();$('#diagnostics-status').textContent=result.saved?'Diagnostics saved on this PC.':'Export cancelled.';}));
 $('#repair-tools').addEventListener('click',event=>updateAction(event.currentTarget,'engine-update-status',async()=>{await window.turbo.repairTools();$('#engine-update-status').textContent=state.ready?'Local engines are ready.':state.engineUpdateWarning||'Repair could not finish. Check your connection.';}));
 for(const anchor of [$('#repair-tools'),$('#setup-retry')].filter(Boolean)){
@@ -458,7 +466,18 @@ for(const anchor of [$('#repair-tools'),$('#setup-retry')].filter(Boolean)){
     $('#'+(anchor.id==='repair-tools'?'engine-update-status':'setup-status')).textContent=result.cancelled?'Offline setup cancelled.':result.ready?'Local engines are ready.':result.message||'Wait for setup to finish and retry.';
   }));
 }
-$('#check-all-tools').addEventListener('click',event=>updateAction(event.currentTarget,'engine-update-status',async()=>{await window.turbo.checkAllTools();$('#engine-update-status').textContent='Engine checks finished. See versions below.';}));
+$('#check-all-tools').addEventListener('click',async()=>{
+  checkingEngines=true;engineUpdateMessage='Checking download engines…';renderUpdates();
+  try{await window.turbo.checkAllTools();engineUpdateMessage='Engine check finished.';}
+  catch(error){engineUpdateMessage=error.message;}
+  finally{checkingEngines=false;renderUpdates();}
+});
+$('#install-all-tools').addEventListener('click',async()=>{
+  updatingEngines=true;engineUpdateMessage='Checking for engine updates…';renderUpdates();
+  try{const result=await window.turbo.installAllTools();engineUpdateMessage=result.message;}
+  catch(error){engineUpdateMessage=error.message;}
+  finally{updatingEngines=false;renderUpdates();}
+});
 document.querySelectorAll('[data-summary]').forEach(b=>b.addEventListener('click',()=>{$('#history-status').value=b.dataset.summary;renderJobs();}));
 window.turbo.onNavigate?.(view);
 

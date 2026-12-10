@@ -10,7 +10,7 @@ import {readFileSync,existsSync} from 'node:fs';
 import {APP_ID,APP_NAME,taskbarDetails} from './branding.mjs';
 import { LocalEngine } from './engine.mjs';
 import { assertTrustedSender,isTrustedUiUrl } from './trusted-frame.mjs';
-import {UpdateService} from './updates.mjs';
+import {launchAppInstaller,UpdateService} from './updates.mjs';
 import {diagnosticReport} from './diagnostics.mjs';
 import {YouTubeSession,firefoxProfiles} from './youtube-session.mjs';
 import {cleanupInstallerDirectory,cleanupStaleInstallers} from './installer-staging.mjs';
@@ -78,7 +78,8 @@ window.webContents.session.webRequest.onBeforeRequest((details,callback)=>{
   const clipBlob=details.resourceType==='media'&&details.url.startsWith('blob:');
   callback({cancel:!details.url.startsWith('file:')&&!details.url.startsWith('data:')&&!clipBlob});
 });
-updates=new UpdateService({engine,appVersion:app.getVersion()});
+const canInstallApp=app.isPackaged&&!portable&&existsSync(path.join(path.dirname(process.execPath),`Uninstall ${APP_NAME}.exe`));
+updates=new UpdateService({engine,appVersion:app.getVersion(),canInstallApp});
 const fetchPreview=engine.loadThumbnail;engine.loadThumbnail=async(...args)=>{const result=await fetchPreview(...args);if(nativeImage.createFromDataURL(result.dataUrl).isEmpty())throw Error('The thumbnail could not be decoded.');return result;};
 function updateTray(state){
   if(quitting||!state.settings.minimizeToTray){tray?.destroy();tray=null;return;}
@@ -137,11 +138,8 @@ handle('download:pause',id=>engine.pause(id));
 handle('download:retry',id=>engine.retry(id));
 handle('queue:move',(id,direction)=>engine.move(id,direction));
 handle('settings:set',async value=>{const result=await engine.setSettings(value);if(value.minimizeToTray&&!tray){await engine.setSettings({minimizeToTray:false});throw Error('The Windows tray is unavailable. TurboSave will close normally.');}return result;});
-handle('updates:check',async kind=>{
-  const info=await updates.check(kind);
-  if(kind==='app'&&(!app.isPackaged||portable))info.verifiedInstaller=false;
-  return info;
-});
+handle('updates:check',kind=>updates.check(kind,{force:true}));
+handle('updates:install-all',()=>updates.installAll());
 handle('updates:install-engine',()=>updates.installDownloader());
 handle('updates:install-tool',kind=>updates.installTool(kind));
 handle('updates:repair',()=>updates.repair());
@@ -161,25 +159,22 @@ handle('updates:rollback',kind=>updates.rollback(kind));
 handle('updates:use-bundled',()=>engine.useBundledDownloader());
 handle('updates:open-release',async()=>{const info=await updates.check('app');if(!info.available)throw Error(info.message);await shell.openExternal(info.releaseUrl);});
 handle('updates:install-app',async()=>{
-  if(!app.isPackaged||portable)throw Error('Use the release page to update this copy.');
-  const info=await updates.check('app');
-  if(!info.verifiedInstaller)throw Error(info.verificationMessage||'A verified installer is unavailable.');
-  const choice=await dialog.showMessageBox(window,{type:'question',message:`Install TurboSave ${info.latest}?`,
-    detail:'TurboSave will download the installer, verify it against signed release metadata, and close to let Windows Setup run.',
-    buttons:['Cancel','Download and install'],defaultId:0,cancelId:0,noLink:true});
-  if(choice.response!==1)return {cancelled:true};
+  if(!canInstallApp)throw Error('Use the release page to update this copy.');
   engine.assertIdleForUpdate();
   engine.maintenance=true;engine.changed();
   let directory,launched=false;
   try{
+    const info=await updates.check('app');
+    if(!info.verifiedInstaller)throw Error(info.verificationMessage||'A verified installer is unavailable.');
     const {name,bytes}=await updates.downloadInstaller(info);
     if(quitting||engine.closing)return {cancelled:true};
     directory=await mkdtemp(path.join(engine.stateDir,'app-update-'));
     const installer=path.join(directory,name);
     await writeFile(installer,bytes,{flag:'wx',mode:0o600});
     if(quitting||engine.closing)return {cancelled:true};
-    const error=await shell.openPath(installer);
-    if(error)throw Error('Windows could not launch the verified installer. Use the release page to install manually.');
+    await launchAppInstaller(installer).catch(()=>{
+      throw Error('Windows could not launch the verified installer. Use the release page to install manually.');
+    });
     launched=true;
     app.quit();
     return {launched:true};
@@ -221,6 +216,7 @@ if(setupSmoke){
   await writeFile(path.join(engine.stateDir,'setup-report.json'),JSON.stringify({ok:!error,error,neededSetup,version:app.getVersion(),packaged:app.isPackaged,engines:engine.versions,onboardingComplete:engine.onboardingComplete,jobs:engine.jobs.length},null,2));
   app.quit();
 }else if(!testLaunch){
+  void updates.check('app');
   void (async()=>{if(!engine.ready&&updates.needsSetup())await updates.repair();await updates.dailyCheck();})().catch(()=>{});
   const daily=setInterval(()=>{void updates.dailyCheck().catch(()=>{});},60*60_000);daily.unref();
 }else if(!ipcSmoke&&app.isPackaged&&updates.needsSetup()){

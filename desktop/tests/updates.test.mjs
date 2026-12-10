@@ -1,5 +1,6 @@
+import {EventEmitter} from 'node:events';
 import test from 'node:test';import assert from 'node:assert/strict';import {createHash,generateKeyPairSync,sign} from 'node:crypto';
-import {UpdateService,newer,checksumFor,githubBytes,desktopRepo} from '../src/updates.mjs';
+import {UpdateService,newer,checksumFor,githubBytes,desktopRepo,launchAppInstaller} from '../src/updates.mjs';
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
 
@@ -20,7 +21,7 @@ test('app installation requires a pinned signature and matching unexpired instal
    if(mode==='interrupted')throw Error('interrupted fixture');
    return result;
  };
- const service=new UpdateService({engine:{},appVersion:'0.8.0-beta.6',trust,read});
+ const service=new UpdateService({engine:{},appVersion:'0.8.0-beta.6',trust,read,canInstallApp:true});
  const info=await service.check('app');assert.equal(info.verifiedInstaller,true);
  assert.deepEqual(await service.downloadInstaller(info),{name,bytes:binary});
  result=Buffer.from(binary);result[3]^=1;
@@ -28,7 +29,7 @@ test('app installation requires a pinned signature and matching unexpired instal
  mode='interrupted';await assert.rejects(service.downloadInstaller(info),/interrupted/);
  mode='expired';await assert.rejects(service.downloadInstaller(info),/expired/);
  mode='bad signature';await assert.rejects(service.downloadInstaller(info),/signature verification failed/);
- const fallback=await service.check('app');assert.equal(fallback.available,true);assert.ok(fallback.verificationMessage);
+ const fallback=await service.check('app',{force:true});assert.equal(fallback.available,true);assert.ok(fallback.verificationMessage);
  const untrusted=new UpdateService({engine:{},appVersion:'0.8.0-beta.6',trust:{version:1,keys:[]},read});
  await assert.rejects(untrusted.downloadInstaller(info),/no trusted app update key/);
 });
@@ -116,7 +117,7 @@ test('desktop update discovery selects a newer installable Windows release only'
  ];
  let requested;const service=new UpdateService({engine:{},appVersion:'0.8.0-beta.5',read:async url=>{requested=url;return Buffer.from(JSON.stringify(releases));}});
  const info=await service.check('app');assert.equal(requested,`https://api.github.com/repos/${desktopRepo}/releases?per_page=30`);assert.equal(info.available,true);assert.equal(info.latest,'0.8.0-beta.7');assert.equal(info.releaseUrl,`https://github.com/${desktopRepo}/releases/tag/desktop-v0.8.0-beta.7`);
- releases[4].assets[0].browser_download_url='https://evil.example/setup.exe';assert.equal((await service.check('app')).available,false);
+ releases[4].assets[0].browser_download_url='https://evil.example/setup.exe';assert.equal((await service.check('app',{force:true})).available,false);
 });
 test('source-only and Android releases do not claim a Windows update',async()=>{
  const service=new UpdateService({engine:{},appVersion:'0.8.0-beta.5',read:async()=>Buffer.from(JSON.stringify([{tag_name:'desktop-v0.8.0-beta.5-source',assets:[]},{tag_name:'android-v1.5.3-source',assets:[]}]))});
@@ -133,4 +134,60 @@ test('official engine update is checksum-verified before it can be installed',as
  const read=async url=>{visits.push(url);return url.includes('api.github.com')?Buffer.from(JSON.stringify({tag_name:'2026.10.26'})):url.endsWith('SHA2-256SUMS')?Buffer.from(`${hash}  yt-dlp.exe`):binary;};
  const service=new UpdateService({engine,appVersion:'0.5.0',read});assert.equal((await service.installDownloader()).installed,true);assert.equal(installed,true);assert.ok(visits.every(url=>url.startsWith('https://api.github.com/repos/yt-dlp/yt-dlp/')||url.startsWith('https://github.com/yt-dlp/yt-dlp/releases/download/')));assert.equal(engine.maintenance,false);
  installed=false;const tampered=new UpdateService({engine,appVersion:'0.5.0',read:async url=>url.endsWith('yt-dlp.exe')?Buffer.from('MZtampered'):read(url)});await assert.rejects(()=>tampered.installDownloader(),/verification failed/);assert.equal(installed,false);assert.equal(engine.maintenance,false);
+});
+
+
+test('app checks publish startup state, reuse the daily cache and skip installer checks for portable copies',async t=>{
+ const folder=await mkdtemp(path.join(os.tmpdir(),'turbosave-app-check-'));
+ t.after(()=>rm(folder,{recursive:true,force:true}));
+ const latest='0.8.0-beta.9',tag='desktop-v'+latest,name=`TurboSave-Desktop-${latest}-setup.exe`;
+ const releases=[{tag_name:tag,assets:[{name,size:20,browser_download_url:`https://github.com/${desktopRepo}/releases/download/${tag}/${name}`}]}];
+ let reads=0,changes=0;
+ const read=async url=>{assert.match(url,/^https:\/\/api\.github\.com/);reads++;return Buffer.from(JSON.stringify(releases));};
+ const engine={stateDir:folder,changed(){changes++;}};
+ const service=new UpdateService({engine,appVersion:'0.8.0-beta.8',read});
+ const info=await service.check('app');
+ assert.equal(engine.appUpdate,info);assert.equal(info.latest,latest);assert.equal(info.verifiedInstaller,false);
+ assert.equal(await service.check('app'),info);assert.equal(reads,1);
+ const next=new UpdateService({engine,appVersion:latest,read});
+ assert.equal((await next.check('app')).available,false);assert.equal(reads,1);
+ await next.check('app',{force:true});assert.equal(reads,2);assert.equal(changes,3);
+});
+
+test('update all forces a check, skips unavailable engines, and holds maintenance across sequential installs',async()=>{
+ const statuses=[],installs=[];
+ const engine={versions:{},changed(){if(this.toolStatus)statuses.push(this.toolStatus);},pump(){assert.equal(this.maintenance,false);},
+  assertIdleForUpdate(){assert.equal(this.maintenance,undefined);},
+  toolStore:{async install(kind){assert.equal(engine.maintenance,true);installs.push(kind);if(kind==='ffmpeg')throw Error('fixture');}}};
+ const service=new UpdateService({engine,read:async()=>Buffer.from('fixture')});
+ service.dailyCheck=async options=>{
+  assert.deepEqual(options,{force:true});
+  return {results:[{kind:'yt-dlp',available:true,error:'unavailable'},{kind:'ffmpeg',available:true},{kind:'node',available:true}]};
+ };
+ service.check=async kind=>({kind,available:true,latest:'1.0.0',url:'fixture',sha256:'fixture'});
+ assert.match((await service.installAll()).message,/Could not update ffmpeg/);
+ assert.deepEqual(installs,['ffmpeg','node']);
+ assert.deepEqual(statuses,['Updating ffmpeg (1/2)…','Updating node (2/2)…']);
+ assert.equal(engine.toolStatus,null);assert.equal(engine.maintenance,false);
+ engine.assertIdleForUpdate=()=>{throw Error('Download active');};
+ await assert.rejects(service.installAll(),/Download active/);
+ assert.equal(installs.length,2);
+});
+
+test('verified installers launch silently and are detached only after Windows starts them',async()=>{
+ const installer=path.join(os.tmpdir(),'TurboSave Setup.exe');
+ let detached=false;
+ await launchAppInstaller(installer,(file,args,options)=>{
+  assert.equal(file,installer);assert.deepEqual(args,['/S']);
+  assert.deepEqual(options,{detached:true,stdio:'ignore',shell:false,windowsHide:true});
+  const child=new EventEmitter();child.unref=()=>{detached=true;};
+  queueMicrotask(()=>child.emit('spawn'));
+  return child;
+ });
+ assert.equal(detached,true);
+ await assert.rejects(launchAppInstaller(installer,()=>{
+  const child=new EventEmitter();
+  queueMicrotask(()=>child.emit('error',Error('launch failed')));
+  return child;
+ }),/launch failed/);
 });

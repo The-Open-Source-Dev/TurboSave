@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import https from 'node:https';import {createHash} from 'node:crypto';import {publicTarget} from './media.mjs';
 import {open,readFile,writeFile} from 'node:fs/promises';import path from 'node:path';
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
@@ -7,6 +9,8 @@ import {verifyInstaller,verifyRelease} from './release-auth.mjs';
 const hosts=new Set(['api.github.com','github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','nodejs.org']);
 export const desktopRepo='The-Open-Source-Dev/TurboSave';
 const {yt,ff,node}=manifest.publishers;
+const day=24*60*60_000;
+const fresh=checkedAt=>Number.isFinite(checkedAt)&&Date.now()-checkedAt>=0&&Date.now()-checkedAt<day;
 const setupTools=[['yt-dlp',yt],['ffmpeg',ff],['node',node]];
 function missingVersion(reported){
   const version=reported?.match(/(?:^|version )v?(\d+(?:\.\d+){1,3})/)?.[1];
@@ -51,8 +55,14 @@ export async function githubBytes(value,{limit=2_000_000,signal=AbortSignal.time
   }throw Error('Too many update redirects.');
 }
 export function checksumFor(text,name){const line=String(text).split(/\r?\n/).find(line=>new RegExp(`^[a-fA-F0-9]{64}\\s+\\*?${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}$`).test(line.trim()));if(!line)throw Error('The official release has no matching SHA-256 checksum.');return line.trim().slice(0,64).toLowerCase();}
+export async function launchAppInstaller(installer,spawnProcess=spawn){
+  const child=spawnProcess(installer,['/S'],{detached:true,stdio:'ignore',shell:false,windowsHide:true});
+  await once(child,'spawn');
+  child.unref();
+}
+
 export class UpdateService{
-  constructor({engine,appVersion,read=githubBytes,trust=releaseTrust}){this.engine=engine;this.appVersion=appVersion;this.read=read;this.trust=trust;this.busy=false;}
+  constructor({engine,appVersion,read=githubBytes,trust=releaseTrust,canInstallApp=false}){this.engine=engine;this.appVersion=appVersion;this.read=read;this.trust=trust;this.canInstallApp=canInstallApp;this.busy=false;}
   async signedInstaller(info){
     if(!this.trust.keys?.length)throw Error('This build has no trusted app update key.');
     if(!info.available)throw Error(info.message);
@@ -75,23 +85,47 @@ export class UpdateService{
     verifyInstaller(bytes,current.asset);
     return {name:asset.name,bytes};
   }
-  async check(kind){
-    if(['ffmpeg','node'].includes(kind))return this.toolRelease(kind);
-    if(!['app','yt-dlp'].includes(kind))throw Error('Unknown update type.');
-    if(kind==='app'){
-      const releases=JSON.parse((await this.read(`https://api.github.com/repos/${desktopRepo}/releases?per_page=30`)).toString('utf8'));
-      const info=desktopRelease(releases,this.appVersion);
-      if(info.available&&this.trust.keys?.length){
+  async checkApp(force){
+    if(this.appCheckTask)return this.appCheckTask;
+    if(!force&&fresh(this.appCheckedAt))return this.engine.appUpdate;
+    this.appCheckTask=this.loadAppUpdate(force);
+    try{return await this.appCheckTask;}finally{this.appCheckTask=null;}
+  }
+  async loadAppUpdate(force){
+    const file=this.engine.stateDir&&path.join(this.engine.stateDir,'app-check.json');
+    let record;
+    if(file&&!force){
+      try{const cached=JSON.parse(await readFile(file,'utf8'));if(fresh(cached.checkedAt)&&Array.isArray(cached.releases))record=cached;}catch{}
+    }
+    let info;
+    try{
+      if(!record){
+        const releases=JSON.parse((await this.read(`https://api.github.com/repos/${desktopRepo}/releases?per_page=30`)).toString('utf8'));
+        record={checkedAt:Date.now(),releases};
+      }
+      info={...desktopRelease(record.releases,this.appVersion),verifiedInstaller:false};
+      if(info.available&&this.canInstallApp){
         try{await this.signedInstaller(info);info.verifiedInstaller=true;}
         catch{info.verificationMessage='A verified installer is unavailable. You can still open the release page.';}
       }
-      return info;
+      if(file)await writeFile(file,JSON.stringify(record),{mode:0o600}).catch(()=>{});
+      this.appCheckedAt=record.checkedAt;
+    }catch{
+      info={kind:'app',current:this.appVersion,available:false,verifiedInstaller:false,message:'App update check unavailable. Try again later.'};
     }
+    this.engine.appUpdate=info;
+    this.engine.changed?.();
+    return info;
+  }
+  async check(kind,{force=false}={}){
+    if(kind==='app')return this.checkApp(force);
+    if(['ffmpeg','node'].includes(kind))return this.toolRelease(kind);
+    if(kind!=='yt-dlp')throw Error('Unknown update type.');
     const repo='yt-dlp/yt-dlp';
     const release=JSON.parse((await this.read(`https://api.github.com/repos/${repo}/releases/latest`)).toString('utf8'));
     const tag=String(release.tag_name||''),version=tag.replace(/^v/,'');
     if(release.draft||release.prerelease||!/^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?$/.test(version))throw Error('The release version could not be verified.');
-    const current=kind==='app'?this.appVersion:this.engine.versions['yt-dlp'];
+    const current=this.engine.versions['yt-dlp'];
     return {kind,configured:true,current,latest:version,tag,available:current==='Not available'||!current||newer(version,current),releaseUrl:`https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`};
   }
   async toolRelease(kind){
@@ -110,7 +144,7 @@ export class UpdateService{
   async dailyCheck({force=false}={}){
     if(!force&&!this.engine.settings.dailyEngineChecks)return;
     const file=path.join(this.engine.stateDir,'engine-check.json');let record;try{record=JSON.parse(await readFile(file,'utf8'));}catch{}
-    if(!force&&Array.isArray(record?.results)&&Number.isFinite(record.checkedAt)&&Date.now()-record.checkedAt>=0&&Date.now()-record.checkedAt<24*60*60_000){this.refreshChecks(record);this.engine.changed();return this.engine.engineUpdates;}
+    if(!force&&Array.isArray(record?.results)&&fresh(record.checkedAt)){this.refreshChecks(record);this.engine.changed();return this.engine.engineUpdates;}
     const recordNext={checkedAt:Date.now(),results:[]};
     for(const kind of ['yt-dlp','ffmpeg','node'])try{const info=await this.check(kind);const {url,sha256,...publicInfo}=info;recordNext.results.push(publicInfo);}catch{recordNext.results.push({kind,error:'Update check unavailable. Your current engines were kept.'});}
     await writeFile(file,JSON.stringify(recordNext),{mode:0o600});this.refreshChecks(recordNext);this.engine.changed();return this.engine.engineUpdates;
@@ -124,16 +158,59 @@ export class UpdateService{
       return {...info,current,available:current==='Not available'||newer(info.latest,version||'0')};
     })};
   }
-  async installTool(kind,{force=false}={}){
-    if(kind==='yt-dlp')return this.installDownloader();
-    if(this.busy)throw Error('An engine update is already running.');this.engine.assertIdleForUpdate();this.busy=true;this.engine.maintenance=true;
-    try{
-      const info=await this.check(kind);if(!force&&!info.available)return {message:'No newer stable release is available.'};
-      this.engine.toolStatus=`Downloading and verifying ${kind} ${info.latest}…`;this.engine.changed();
+  async installAll(){
+    const {results}=await this.dailyCheck({force:true});
+    const pending=results.filter(item=>item.available&&!item.error);
+    return this.withToolUpdate(async()=>{
+      const failed=[];
+      for(const [index,item] of pending.entries()){
+        if(this.engine.closing)break;
+        const progress=`Updating ${item.kind} (${index+1}/${pending.length})…`;
+        try{await this.#installTool(item.kind,{progress});}catch{failed.push(item.kind);}
+      }
+      const unavailable=results.some(item=>item.error);
+      const message=failed.length?`Could not update ${failed.join(', ')}. Check your connection and retry.`
+        :unavailable?'Finished. Some engine versions could not be checked.'
+        :pending.length?'Download engines are up to date.':'No engine updates available.';
+      return {message};
+    });
+  }
+  async withToolUpdate(work){
+    if(this.busy)throw Error('An engine update is already running.');
+    this.engine.assertIdleForUpdate();
+    this.busy=this.engine.maintenance=true;
+    this.engine.changed();
+    try{return await work();}
+    finally{
+      this.busy=this.engine.maintenance=false;
+      this.engine.toolStatus=null;
+      this.refreshChecks();
+      this.engine.changed();
+      void this.engine.pump();
+    }
+  }
+  async installTool(kind,options={}){
+    return this.withToolUpdate(()=>this.#installTool(kind,options));
+  }
+  async #installTool(kind,{force=false,progress}={}){
+    if(progress){this.engine.toolStatus=progress;this.engine.changed();}
+    const info=await this.check(kind);
+    if(!force&&!info.available)return {message:'No newer stable release is available.'};
+    if(!progress){
+      this.engine.toolStatus=`Downloading and verifying ${kind} ${info.latest}…`;
+      this.engine.changed();
+    }
+    if(kind==='yt-dlp'){
+      const base=`https://github.com/yt-dlp/yt-dlp/releases/download/${encodeURIComponent(info.tag)}/`;
+      const expected=checksumFor((await this.read(base+'SHA2-256SUMS')).toString('utf8'),'yt-dlp.exe');
+      const bytes=await this.read(base+'yt-dlp.exe',{limit:80_000_000,signal:AbortSignal.timeout(120_000)});
+      if(createHash('sha256').update(bytes).digest('hex')!==expected||bytes.toString('ascii',0,2)!=='MZ')throw Error('Downloader verification failed. The current engine was kept.');
+      await this.engine.installDownloader(bytes,info.latest,expected);
+    }else{
       const bytes=await this.read(info.url,{limit:300_000_000,signal:AbortSignal.timeout(300_000)});
       await this.engine.toolStore.install(kind,bytes,{version:info.latest,sha256:info.sha256});
-      return {installed:true,message:`Verified ${kind} ${info.latest} is ready.`};
-    }finally{this.busy=false;this.engine.maintenance=false;this.engine.toolStatus=null;this.refreshChecks();this.engine.changed();void this.engine.pump();}
+    }
+    return {...info,installed:true,message:`Verified ${kind} ${info.latest} is ready.`};
   }
   async repair({offlineDirectory}={}){
     if(this.repairing||this.engine.initializing||this.engine.closing||!this.engine.versions)return;
@@ -195,15 +272,7 @@ export class UpdateService{
     try{await this.engine.toolStore.rollback(kind);}finally{this.engine.maintenance=false;this.refreshChecks();this.engine.changed();void this.engine.pump();}
   }
   async installDownloader(){
-    if(this.busy)throw Error('An engine update is already running.');this.engine.assertIdleForUpdate();this.busy=true;this.engine.maintenance=true;this.engine.changed();
-    try{
-      const info=await this.check('yt-dlp');if(!info.available)return {...info,message:'No newer stable downloader release is available.'};
-      const base=`https://github.com/yt-dlp/yt-dlp/releases/download/${encodeURIComponent(info.tag)}/`;
-      const expected=checksumFor((await this.read(base+'SHA2-256SUMS')).toString('utf8'),'yt-dlp.exe');
-      const bytes=await this.read(base+'yt-dlp.exe',{limit:80_000_000,signal:AbortSignal.timeout(120_000)});
-      if(createHash('sha256').update(bytes).digest('hex')!==expected||bytes.toString('ascii',0,2)!=='MZ')throw Error('Downloader verification failed. The current engine was kept.');
-      await this.engine.installDownloader(bytes,info.latest,expected);return {...info,installed:true,message:`Verified yt-dlp ${info.latest} is ready.`};
-    }finally{this.busy=false;this.engine.maintenance=false;this.refreshChecks();this.engine.changed();void this.engine.pump();}
+    return this.installTool('yt-dlp');
   }
 }
 

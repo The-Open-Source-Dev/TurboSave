@@ -1,4 +1,9 @@
 {
   "version": 1,
-  "keys": []
+  "keys": [
+    {
+      "id": "turbosave-2026",
+      "publicKey": "MCowBQYDK2VwAyEA0EEyUQQWCMvDNs3O8W2uXmFcL38jMQe7giO8Ps+dJ9k="
+    }
+  ]
 }

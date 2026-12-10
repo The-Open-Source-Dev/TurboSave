@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('turbo',Object.freeze({
   pause:id=>invoke('download:pause',id),retry:id=>invoke('download:retry',id),move:(id,direction)=>invoke('queue:move',id,direction),settings:value=>invoke('settings:set',value),
   clipPreview:selection=>invoke('media:clip-preview',selection),
   checkUpdates:kind=>invoke('updates:check',kind),installEngine:()=>invoke('updates:install-engine'),useBundledEngine:()=>invoke('updates:use-bundled'),openAppRelease:()=>invoke('updates:open-release'),
-  installTool:kind=>invoke('updates:install-tool',kind),repairTools:()=>invoke('updates:repair'),repairOffline:()=>invoke('updates:repair-offline'),installAppUpdate:()=>invoke('updates:install-app'),checkAllTools:()=>invoke('updates:check-all'),rollbackTool:kind=>invoke('updates:rollback',kind),
+  installAllTools:()=>invoke('updates:install-all'),installTool:kind=>invoke('updates:install-tool',kind),repairTools:()=>invoke('updates:repair'),repairOffline:()=>invoke('updates:repair-offline'),installAppUpdate:()=>invoke('updates:install-app'),checkAllTools:()=>invoke('updates:check-all'),rollbackTool:kind=>invoke('updates:rollback',kind),
   clearHistory:()=>invoke('history:clear'),paste:()=>invoke('clipboard:read'),chooseFolder:options=>invoke('folder:choose',options),openFolder:directory=>invoke('folder:open',directory),
   addDraft:selection=>invoke('bulk:add',selection),removeDraft:id=>invoke('bulk:remove',id),startBatch:()=>invoke('bulk:start'),finishOnboarding:()=>invoke('onboarding:complete'),
   resolveDuplicate:choice=>invoke('duplicate:resolve',choice),

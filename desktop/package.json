@@ -82,6 +82,7 @@
       "artifactName": "TurboSave-Desktop-${version}-portable.exe"
     },
     "nsis": {
+      "include": "build-resources/installer.nsh",
       "installerIcon": "build-resources/icon.ico",
       "uninstallerIcon": "build-resources/icon.ico",
       "artifactName": "TurboSave-Desktop-${version}-setup.exe",

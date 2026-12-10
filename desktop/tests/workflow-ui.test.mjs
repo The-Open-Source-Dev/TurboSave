@@ -73,35 +73,46 @@ test('missing tools show inline setup and retry without blocking navigation',asy
  }finally{f.dom.window.close();}
 });
 
-test('available engine updates wait for a click and Later dismisses each version',async()=>{
+test('the engine list exposes one update action and disables it while busy',async()=>{
  const f=await fixture();try{
-  const results=[{kind:'yt-dlp',latest:'2026.11.27',available:true},{kind:'ffmpeg',latest:'9.0.2',available:true}];let installs=0;
-  f.dom.window.turbo.installTool=async kind=>{installs++;assert.equal(kind,'ffmpeg');await f.updateState({engineUpdates:{results:results.map(r=>({...r,available:false}))}});return {installed:true,message:'Verified FFmpeg is ready.'};};
-  await f.updateState({engineUpdates:{results}});assert.equal(installs,0);assert.equal(f.$('#engine-update-notice').hidden,false);assert.equal(f.$('dialog[open]'),null);
-  assert.match(f.$('#engine-update-message').textContent,/yt-dlp 2026.11.27/);
-  await f.click('#engine-update-later');assert.match(f.$('#engine-update-message').textContent,/ffmpeg 9.0.2/);
-  await f.click('#engine-update-install');assert.equal(installs,1);assert.equal(f.$('#engine-update-notice').hidden,true);
-  await f.updateState({engineUpdates:{results:[results[0]]}});assert.equal(f.$('#engine-update-notice').hidden,true);
-  await f.updateState({engineUpdates:{results:[{...results[0],latest:'2026.11.28'}]}});assert.equal(f.$('#engine-update-notice').hidden,false);
+  const results=[{kind:'yt-dlp',latest:'2026.11.27',available:true},{kind:'ffmpeg',latest:'9.0.2',available:true},{kind:'node',latest:'v24.22.3',available:false}];
+  let installs=0;
+  f.dom.window.turbo.installAllTools=async()=>{
+    installs++;
+    if(installs===1)throw Error('Checksum verification failed.');
+    await f.updateState({engineUpdates:{results:results.map(item=>({...item,available:false}))}});
+    return {message:'Download engines are up to date.'};
+  };
+  await f.updateState({activeId:'running',engineUpdates:{results},versions:{ffmpeg:'ffmpeg version 8.0.0-essentials_build Copyright'}});
+  assert.doesNotMatch(f.$('#tool-updates').textContent,/Copyright/);
+  assert.match(f.$('#tool-updates').textContent,/yt-dlp.*2026\.11\.27.*ffmpeg.*9\.0\.2.*node.*Up to date/);
+  assert.equal(f.$('.updates-card details').open,false);
+  assert.equal(f.$('#install-all-tools').disabled,true);
+  await f.click('#install-all-tools');assert.equal(installs,0);
+  await f.updateState({activeId:null});await f.click('#install-all-tools');
+  assert.match(f.$('#engine-update-status').textContent,/Checksum/);
+  assert.equal(f.$('#install-all-tools').disabled,false);
+  await f.click('#install-all-tools');assert.equal(installs,2);
+  assert.equal(f.$('#install-all-tools').disabled,true);
  }finally{f.dom.window.close();}
 });
 
-test('update installation waits for downloads and remains retryable after a failure',async()=>{
+test('startup app updates drive the banner and choose the correct action',async()=>{
  const f=await fixture();try{
-  let installs=0;f.dom.window.turbo.installEngine=async()=>{installs++;if(installs===1)throw Error('Checksum verification failed.');await f.updateState({engineUpdates:{results:[]}});return {installed:true,message:'Verified yt-dlp is ready.'};};
-  await f.updateState({activeId:'running',engineUpdates:{results:[{kind:'yt-dlp',latest:'2026.11.27',available:true}]}});
-  assert.equal(f.$('#engine-update-install').disabled,true);await f.click('#engine-update-install');assert.equal(installs,0);
-  await f.updateState({activeId:null});await f.click('#engine-update-install');assert.equal(installs,1);assert.match(f.$('#toast').textContent,/Checksum/);assert.equal(f.$('#engine-update-notice').hidden,false);assert.equal(f.$('#engine-update-install').disabled,false);
-  await f.click('#engine-update-install');assert.equal(installs,2);assert.equal(f.$('#engine-update-notice').hidden,true);
- }finally{f.dom.window.close();}
-});
-
-test('app update action enables the release link only for a newer Windows build',async()=>{
- const f=await fixture();try{
-  assert.equal(f.$('#release-repo'),null);assert.equal(f.$('#save-release-repo'),null);
-  let opened=0;f.dom.window.turbo.checkUpdates=async()=>({kind:'app',available:true,latest:'0.8.0-beta.6'});f.dom.window.turbo.openAppRelease=async()=>{opened++;};
-  await f.click('#check-app-update');assert.match(f.$('#app-update-status').textContent,/0\.8\.0-beta\.6 is available/);assert.equal(f.$('#open-app-release').disabled,false);
-  await f.click('#open-app-release');assert.equal(opened,1);
+  let opened=0,installed=0;
+  const info={kind:'app',available:true,current:'0.3.0',latest:'0.8.0-beta.9'};
+  f.dom.window.turbo.openAppRelease=async()=>{opened++;};
+  f.dom.window.turbo.installAppUpdate=async()=>{installed++;return {launched:true};};
+  await f.updateState({appUpdate:info});
+  assert.equal(f.$('#app-update-banner').hidden,false);
+  assert.equal(f.$('#app-update-banner-message').textContent,'TurboSave 0.8.0-beta.9 is available');
+  await f.click('#banner-update-now');assert.equal(opened,1);
+  await f.updateState({appUpdate:{...info,verifiedInstaller:true},maintenance:true});
+  assert.equal(f.$('#banner-update-now').disabled,true);
+  await f.updateState({maintenance:false});
+  await f.click('#app-update-now');assert.equal(installed,1);
+  assert.match(f.$('#app-current-version').textContent,/0\.3\.0/);
+  assert.match(f.$('#app-update-status').textContent,/will reopen/);
  }finally{f.dom.window.close();}
 });
 test('YouTube connection is explicit, guided and reconnectable without exposing session values',async()=>{
@@ -198,7 +209,7 @@ test('Activity pause, resume, reorder and Settings controls call only the narrow
  const press=async text=>{[...f.dom.window.document.querySelectorAll('#job-list button')].find(b=>b.textContent===text).click();await tick();};
  try{await press('Next');assert.equal(f.calls.moves[0].direction,'first');await press('Pause');assert.deepEqual(f.calls.paused,['q']);await press('Resume');assert.deepEqual(f.calls.retried,['q']);
  f.$('#speed-limit').value='2000000';f.$('#speed-limit').dispatchEvent(new f.dom.window.Event('change'));await tick();assert.equal(f.calls.settings[0].speedLimit,2000000);f.$('#minimize-tray').checked=true;f.$('#minimize-tray').dispatchEvent(new f.dom.window.Event('change'));await tick();assert.equal(f.calls.settings[1].minimizeToTray,true);
- await f.click('#check-app-update');assert.match(f.$('#app-update-status').textContent,/No newer installable Windows release/);assert.equal(f.$('#open-app-release').disabled,true);await f.click('#check-engine-update');assert.equal(f.$('#install-engine-update').disabled,false);
+ await f.click('#check-app-update');assert.match(f.$('#app-update-status').textContent,/No newer installable Windows release/);assert.equal(f.$('#app-update-now').hidden,true);
  }finally{f.dom.window.close();}
 });
 test('duplicate prompt defaults to keeping the existing file without creating another download',async()=>{
