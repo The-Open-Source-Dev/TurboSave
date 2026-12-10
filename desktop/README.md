@@ -2,9 +2,9 @@
 
 Free, open-source video downloads on Windows 10/11 x64. Built with Electron, yt-dlp and FFmpeg.
 
-TurboSave Desktop **0.8.1** fixes Windows Start menu shortcuts and taskbar branding. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
+TurboSave Desktop **0.8.2** improves update discovery, engine cleanup and Instagram post handling. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
 
-[Download 0.8.1](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.1) · [Changelog](CHANGELOG.md) · [Previous release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
+[Download published 0.8.2](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.2) · [Changelog](CHANGELOG.md) · [Previous release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
 
 ## Build the Windows app
 
@@ -23,7 +23,9 @@ Use `npm run build` for installer and portable outputs. Engine preparation downl
 
 ## 0.8.0-beta.5
 
-Optional **Settings → YouTube connection** remembers a Firefox YouTube session after explicit permission. Sign in in Firefox, return to TurboSave, and choose **Remember this session**. Only YouTube cookies are copied, encrypted for the current Windows account and reused for YouTube requests. Disconnect removes TurboSave's saved copy. Verification pauses the playlist instead of failing later entries. Sessions may expire and YouTube can still deny access; no bypass or permanent access is promised. Chrome/Edge and custom Firefox profiles outside the standard Firefox folder are not supported for this feature. See [security details](SECURITY.md#optional-youtube-connection).
+In **Settings → Account connections**, choose YouTube or Instagram and review the privacy and account-risk notice. Open the sign-in window, sign in on the official site, then choose **Save session** in the window menu. TurboSave encrypts each session on the PC and uses its cookies only for the matching platform. **Disconnect** removes the saved session from this PC.
+
+Google may reject embedded sign-in. In that case, choose **Use Firefox** in the YouTube connection panel. Instagram uses a saved session to fetch post details. If Instagram metadata gives no visibility information, TurboSave verifies the post anonymously before offering it for download. Using an account with a downloader may violate platform terms and can trigger a temporary lock or suspension. See [security details](SECURITY.md#optional-account-connections).
 
 This source update is maintained in the combined TurboSave repository. The published Windows beta and its matching source archive are on the release page.
 
@@ -102,7 +104,7 @@ Only the first 200 matching regular media files directly inside the selected des
 ## Limits
 
 - Windows 10/11 x64. The current artifacts are unsigned; code signing remains a public-release task.
-- Source availability, geographic restrictions and upstream changes affect downloads. Not every site or quality is guaranteed. DRM and live streams are unsupported. Optional Firefox YouTube-session access requires explicit permission; other browser/site sessions are not imported. Playlist imports are limited to public YouTube playlists.
+- Source availability, geographic restrictions and upstream changes affect downloads. Not every site or quality is guaranteed. DRM and live streams are unsupported. Optional YouTube and Instagram sessions require explicit permission. Playlist imports are limited to public YouTube playlists.
 - A higher resolution is offered only if the source supplies it. MP3 conversion cannot improve the original audio quality.
 - One active job; up to 20 pending jobs; up to 100 local history entries. No remote analytics or history upload.
 - This is a separate desktop project. It does not change TurboSave Web or prove the recovered Android project is ready.

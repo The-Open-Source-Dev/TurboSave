@@ -1,3 +1,8 @@
+# The updater uses /RELAUNCH. Disable the generic electron-builder force-run flag
+# so silent deployment has a single explicit relaunch switch.
+!undef isForceRun
+!define isForceRun `0 == 1`
+
 !macro customInstall
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     # Repair a missing Start link when the normal upgrade keeps existing shortcuts.
@@ -11,7 +16,17 @@
     ${EndIf}
   !endif
   ${If} ${Silent}
-  ${AndIfNot} ${isForceRun}
-    ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" ""
+    Push $R0
+    Push $R1
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/RELAUNCH" $R1
+    ${IfNot} ${Errors}
+    ${AndIf} $R1 == ""
+      ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" ""
+    ${EndIf}
+    ClearErrors
+    Pop $R1
+    Pop $R0
   ${EndIf}
 !macroend

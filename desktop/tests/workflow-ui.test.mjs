@@ -6,7 +6,7 @@ async function fixture({welcome=false,duplicate=false,outputConflict=false,initi
   const dom=new JSDOM(html,{url:'https://turbosave.invalid/',runScripts:'outside-only',pretendToBeVisual:true});
   const {window:w}=dom;w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
   let state={jobs:initialJobs,downloadsDir:'C:\\Downloads\\TurboSave',ready:!initializing,initializing,onboardingComplete:!welcome,versions:{'yt-dlp':'fixture'},version:'0.3.0'},listener=()=>{};
-  const media=new Map();const calls={single:[],drafts:[],starts:0,choose:0,finish:0,resolutions:[],cancelled:[],paused:[],retried:[],moves:[],settings:[],youtube:[],quickChecks:[]};let rejectFetch=false,finishError=false,folderChoice=null;
+  const media=new Map();const calls={single:[],drafts:[],starts:0,choose:0,finish:0,resolutions:[],cancelled:[],paused:[],retried:[],moves:[],settings:[],youtube:[],accounts:[],quickChecks:[]};let rejectFetch=false,finishError=false,folderChoice=null;
   const checkDuplicate=selection=>{if(duplicate&&!selection.allowDuplicate){const error=new Error('Already saved.');error.code='DUPLICATE_MEDIA';error.duplicates=[{name:'renamed.mp4',path:'C:\\Downloads\\TurboSave\\renamed.mp4',kind:'video',message:'This video is already saved here.'}];throw error;}if(outputConflict&&!selection.allowOutputCollision){const error=new Error('Same output name.');error.code='OUTPUT_NAME_CONFLICT';error.duplicates=[{name:'Video 1 - 720p.mp4',path:'C:\\Downloads\\TurboSave\\Video 1 - 720p.mp4',kind:'video',message:'A file with the same output name already exists in this folder. It may be different media.'}];throw error;}};
   const emit=()=>listener(structuredClone(state));
   w.turbo={subscribe:fn=>{listener=fn;},state:async()=>structuredClone(state),
@@ -18,7 +18,9 @@ async function fixture({welcome=false,duplicate=false,outputConflict=false,initi
     download:async selection=>{checkDuplicate(selection);calls.single.push(selection);return 'single';},quickDuplicate:async selection=>{calls.quickChecks.push(selection);return {supported:true,matches:[{name:'renamed copy.mp4'}],message:'TurboSave will verify the completed file before saving.'};},resolveDuplicate:async choice=>{calls.resolutions.push(choice);const job=state.jobs.find(j=>j.id===choice.jobId);job.status=choice.action==='keep-existing'?'skipped':'processing';job.filePath=job.duplicate.path;emit();},paste:async()=>'',openFolder:async()=>{},clearHistory:async()=>{},project:async()=>{},cancel:async id=>{calls.cancelled.push(id);state.jobs.find(j=>j.id===id).status='cancelled';emit();},reveal:async()=>{}};
   w.turbo.pause=async id=>{calls.paused.push(id);state.jobs.find(j=>j.id===id).status='paused';emit();};w.turbo.retry=async id=>{calls.retried.push(id);state.jobs.find(j=>j.id===id).status='queued';emit();};w.turbo.move=async(id,direction)=>{calls.moves.push({id,direction});};w.turbo.settings=async value=>{calls.settings.push(value);state.settings={...state.settings,...value};emit();};
   w.turbo.checkUpdates=async kind=>kind==='app'?{available:false,message:'No newer installable Windows release is published yet.'}:{current:'2026.10.25',latest:'2026.10.26',available:true};
-  w.turbo.youtubeProfiles=async()=>({profiles:[{id:'Profile0',name:'Test Firefox'}]});w.turbo.openYouTube=async id=>calls.youtube.push(['open',id]);w.turbo.connectYouTube=async id=>{calls.youtube.push(['connect',id]);state.youtube={connected:true,needsReconnect:false};emit();return state.youtube;};w.turbo.disconnectYouTube=async()=>{calls.youtube.push(['disconnect']);state.youtube={connected:false,needsReconnect:false};emit();return state.youtube;};
+  w.turbo.youtubeProfiles=async()=>({profiles:[{id:'Profile0',name:'Test Firefox'}]});w.turbo.openYouTube=async id=>calls.youtube.push(['open',id]);w.turbo.connectYouTube=async id=>{calls.youtube.push(['connect',id]);state.youtube={connected:true,needsReconnect:false};emit();return state.youtube;};
+  w.turbo.connectAccount=async provider=>{calls.accounts.push(['connect',provider]);state[provider]={connected:true};emit();return state[provider];};
+  w.turbo.disconnectAccount=async provider=>{calls.accounts.push(['disconnect',provider]);state[provider]={connected:false};emit();return state[provider];};
   w.eval(script);await tick();
   const composerIds=new Set(['#source-url','#link-form','#fetch','#paste','#result','#download','#format','#message','#media-thumbnail','#thumbnail-placeholder','#quick-duplicate','#quick-duplicate-status']);
   const $=s=>w.document.querySelector(composerIds.has(s)&&w.document.querySelector('[data-view="bulk"]').classList.contains('active')?'#batch-'+s.slice(1):s);const click=async selector=>{$(selector).click();await tick();await tick();};
@@ -117,9 +119,34 @@ test('startup app updates drive the banner and choose the correct action',async(
 });
 test('YouTube connection is explicit, guided and reconnectable without exposing session values',async()=>{
   const f=await fixture();try{assert.equal(f.calls.youtube.length,0);assert.equal(f.$('#youtube-disconnect').hidden,true);
-    await f.click('#youtube-connect');assert.equal(f.$('#youtube-dialog').open,true);assert.equal(f.$('#youtube-profile').value,'Profile0');assert.match(f.$('#youtube-dialog').textContent,/Only YouTube cookies/);
-    await f.click('#youtube-open');assert.deepEqual(f.calls.youtube[0],['open','Profile0']);await f.click('#youtube-remember');assert.equal(f.$('#youtube-dialog').open,false);assert.match(f.$('#youtube-status').textContent,/Session remembered/);assert.equal(f.$('#youtube-disconnect').hidden,false);
+    await f.click('#youtube-connect');await f.click('#youtube-firefox');assert.equal(f.$('#youtube-dialog').open,true);assert.equal(f.$('#youtube-profile').value,'Profile0');assert.match(f.$('#youtube-dialog').textContent,/Only YouTube cookies/);
+    await f.click('#youtube-open');assert.deepEqual(f.calls.youtube[0],['open','Profile0']);await f.click('#youtube-remember');assert.equal(f.$('#youtube-dialog').open,false);assert.match(f.$('#youtube-status').textContent,/Saved locally on this PC/);assert.equal(f.$('#youtube-disconnect').hidden,false);
     await f.updateState({youtube:{connected:true,needsReconnect:true}});assert.match(f.$('#youtube-status').textContent,/Reconnect needed/);await f.click('#youtube-disconnect');assert.match(f.$('#youtube-status').textContent,/Not connected/);assert.equal(f.$('#youtube-disconnect').hidden,true);
+  }finally{f.dom.window.close();}
+});
+
+test('built-in connections require consent and preserve independent account status',async()=>{
+  const f=await fixture();
+  try{
+    await f.click('#instagram-connect');
+    assert.equal(f.$('#account-confirmation').hidden,false);
+    assert.equal(f.$('#youtube-firefox').hidden,true);
+    assert.match(f.$('#account-confirmation').textContent,/encrypted on this PC/);
+    assert.match(f.$('#account-confirmation').textContent,/account suspension/);
+    assert.deepEqual(f.calls.accounts,[]);
+    await f.click('#account-cancel');
+    assert.equal(f.$('#account-confirmation').hidden,true);
+    assert.deepEqual(f.calls.accounts,[]);
+    await f.click('#instagram-connect');
+    await f.click('#account-sign-in');
+    assert.match(f.$('#instagram-status').textContent,/Saved locally/);
+    assert.match(f.$('#youtube-status').textContent,/Not connected/);
+    await f.click('#youtube-connect');
+    await f.click('#account-sign-in');
+    await f.click('#instagram-disconnect');
+    assert.match(f.$('#youtube-status').textContent,/Saved locally/);
+    assert.match(f.$('#instagram-status').textContent,/Not connected/);
+    assert.deepEqual(f.calls.accounts,[['connect','instagram'],['connect','youtube'],['disconnect','instagram']]);
   }finally{f.dom.window.close();}
 });
 
@@ -291,4 +318,19 @@ test('a pending single fetch cannot overwrite the Batch workspace after navigati
 });
 test('a one-off destination can be chosen without changing the default folder',async()=>{
  const f=await fixture();try{const w=f.dom.window;let options;w.turbo.chooseFolder=async value=>{options=value;return {changed:true,directory:'D:\\One off'};};await f.fetch('https://example.com/destination','720');await f.click('#view-download [data-choose-folder]');assert.equal(options.makeDefault,false);assert.match(f.$('#destination').textContent,/One off/);await f.click('#download');assert.equal(f.calls.single[0].directory,'D:\\One off');assert.equal(f.$('#settings-folder').textContent,'C:\\Downloads\\TurboSave');}finally{f.dom.window.close();}
+});
+
+test('the Clipper explains why an HLS-only video can be saved but cannot be trimmed',async()=>{
+  const f=await fixture({extraMedia:{thumbnail:false,formats:[
+    {id:'stream',quality:'1080p',height:1080,kind:'video',sound:'with',clipCapable:false,clipUnsupportedReason:'hls'},
+  ]}});
+  try{
+    const w=f.dom.window;
+    await f.click('[data-view="clipper"]');
+    f.$('#clip-url').value='https://stream.example.com/video';
+    f.$('#clip-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+    await tick();
+    assert.match(f.$('#clip-status').textContent,/HLS streaming/);
+    assert.equal(f.$('#clip-download').disabled,true);
+  }finally{f.dom.window.close();}
 });

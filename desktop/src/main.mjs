@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Menu,Tray,Notification,nativeImage,safeStorage } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Menu,Tray,Notification,nativeImage,safeStorage,session } from 'electron';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,7 +12,8 @@ import { LocalEngine } from './engine.mjs';
 import { assertTrustedSender,isTrustedUiUrl } from './trusted-frame.mjs';
 import {launchAppInstaller,UpdateService} from './updates.mjs';
 import {diagnosticReport} from './diagnostics.mjs';
-import {YouTubeSession,firefoxProfiles} from './youtube-session.mjs';
+import {AccountSession,accountProvider,firefoxProfiles} from './youtube-session.mjs';
+import {openAccountSignIn} from './account-sign-in.mjs';
 import {cleanupInstallerDirectory,cleanupStaleInstallers} from './installer-staging.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 if(process.platform==='win32')app.setAppUserModelId(appIdFor(app.isPackaged));
@@ -87,12 +88,15 @@ engine=new LocalEngine({toolsDir:app.isPackaged?path.join(process.resourcesPath,
   stateDir:app.getPath('userData'),downloadsDir:testLaunch?path.join(app.getPath('userData'),'downloads'):path.join(app.getPath('downloads'),'TurboSave')});
 const firefoxRoot=youtubeSmoke?path.join(app.getPath('userData'),'firefox-fixture'):path.join(app.getPath('appData'),'Mozilla','Firefox');
 const sessionCrypto={available:()=>process.platform==='win32'?safeStorage.isAsyncEncryptionAvailable():Promise.resolve(false),encrypt:value=>safeStorage.encryptStringAsync(value),decrypt:async bytes=>(await safeStorage.decryptStringAsync(bytes)).result};
-engine.youtube=new YouTubeSession({stateDir:engine.stateDir,crypto:sessionCrypto,onChange:()=>engine.changed(),readBrowser:async profile=>{
+engine.youtube=new AccountSession({stateDir:engine.stateDir,crypto:sessionCrypto,onChange:()=>engine.changed(),readBrowser:async profile=>{
   profile=await selectedFirefox(profile.id);
   const reader=await readFile(path.join(root,'src','firefox-session-reader.mjs'),'utf8');
   try{return JSON.parse(await engine.run(engine.tool('node'),['--no-warnings','--permission','--allow-fs-read='+profile.directory,'--input-type=module','--eval',reader+'\nconsole.log(JSON.stringify(readFirefoxSession(process.argv[1])));','--',profile.database],{timeout:15_000}));}
   catch{throw Error('Firefox session could not be read. Close Firefox, then try Remember this session again.');}
 }});
+engine.instagram=new AccountSession({stateDir:engine.stateDir,crypto:sessionCrypto,provider:'instagram',onChange:()=>engine.changed()});
+const stopSignIn=new AbortController();
+let signInTask;
 window=new BrowserWindow({width:1220,height:820,minWidth:880,minHeight:620,backgroundColor:'#10141b',title:'TurboSave Desktop',
   icon:windowIcon,show:false,
   webPreferences:{preload:path.join(root,'src','preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,devTools:!app.isPackaged}});
@@ -151,11 +155,30 @@ handle('youtube:open',async id=>{
 handle('youtube:connect',async id=>{
   engine.assertIdleForUpdate();if(!engine.ready||engine.initializing)throw Error('Wait for the local engines to be ready.');
   const profile=await selectedFirefox(id);
-  const choice=await dialog.showMessageBox(window,{type:'question',title:'Remember your YouTube session?',message:'Allow TurboSave to remember your YouTube session?',detail:'Only YouTube cookies from Firefox profile “'+profile.name+'” will be copied and refreshed automatically from that same profile when needed, until you Disconnect. They allow access as your signed-in account. They are encrypted on this PC and never included in diagnostics or uploads. Other sites and passwords are not read. YouTube may still require verification or restrict the account.',buttons:['Cancel','Remember session'],defaultId:0,cancelId:0,noLink:true});
+  const choice=await dialog.showMessageBox(window,{type:'question',title:'Remember your YouTube session?',message:'Allow TurboSave to remember your YouTube session?',detail:'Only YouTube cookies from Firefox profile “'+profile.name+'” will be copied and refreshed automatically from that same profile when needed, until you Disconnect. They allow access as your signed-in account. They are encrypted on this PC and never included in diagnostics or uploads. Other sites and passwords are not read. Using a signed-in account with a downloader may violate YouTube’s terms and can lead to temporary locks or suspension.',buttons:['Cancel','Remember session'],defaultId:0,cancelId:0,noLink:true});
   if(choice.response!==1)return {cancelled:true};
   engine.assertIdleForUpdate();engine.maintenance=true;engine.changed();try{return await engine.youtube.connect(profile);}finally{engine.maintenance=false;engine.changed();}
 });
-handle('youtube:disconnect',async()=>{engine.assertIdleForUpdate();return engine.youtube.disconnect();});
+function disconnectAccount(provider){
+  accountProvider(provider);
+  engine.assertIdleForUpdate();
+  return engine[provider].disconnect();
+}
+
+handle('accounts:connect',async provider=>{
+  accountProvider(provider);
+  engine.assertIdleForUpdate();
+  if(engine.initializing||quitting)throw Error('Wait for TurboSave to be ready.');
+  engine.maintenance=true;engine.changed();
+  try{
+    if(!await sessionCrypto.available())throw Error('Windows encryption is unavailable. The session was not saved.');
+    signInTask=openAccountSignIn({BrowserWindow,Menu,dialog,session},{parent:window,provider,signal:stopSignIn.signal});
+    const rows=await signInTask;
+    return rows&&!quitting?await engine[provider].remember(rows):{cancelled:true};
+  }finally{signInTask=null;engine.maintenance=false;if(!quitting){engine.changed();void engine.pump();}}
+});
+handle('accounts:disconnect',disconnectAccount);
+handle('youtube:disconnect',()=>disconnectAccount('youtube'));
 handle('download:add',value=>engine.enqueue(value||{}));
 handle('bulk:add',value=>engine.addDraft(value||{}));
 handle('bulk:remove',id=>engine.removeDraft(id));
@@ -225,9 +248,9 @@ handle('project:link',async name=>{const urls={ytdlp:'https://github.com/yt-dlp/
 if(!setupSmoke)window.once('ready-to-show',()=>window.show());
 window.on('close',event=>{if(!quitting&&engine.settings.minimizeToTray&&tray){event.preventDefault();window.hide();return;}if(!quitting&&engine.active&&!smoke){const choice=dialog.showMessageBoxSync(window,{type:'question',title:'A download is still running',message:'Stop downloads and close TurboSave?',detail:'Available download parts will be kept. Resume from Downloads next time. A stopped conversion may need to start again.',buttons:['Keep downloading','Stop and close'],defaultId:0,cancelId:0});if(choice===0){event.preventDefault();return;}}});
 app.on('window-all-closed',()=>app.quit());
-app.on('before-quit',event=>{if(quitting)return;event.preventDefault();quitting=true;tray?.destroy();tray=null;engine.close().finally(()=>app.quit());});
+app.on('before-quit',event=>{if(quitting)return;event.preventDefault();quitting=true;stopSignIn.abort();tray?.destroy();tray=null;Promise.allSettled([signInTask,engine.close()]).then(()=>app.quit());});
 await window.loadFile(uiPath);
-try{await mkdir(engine.stateDir,{recursive:true});if(process.platform==='win32')await cleanupStaleInstallers(engine.stateDir);await engine.youtube.restore();await engine.init();engine.changed();}catch(error){engine.initializing=false;bootError=error.message;window.webContents.send('state:update',{...engine.snapshot(),bootError});}
+try{await mkdir(engine.stateDir,{recursive:true});if(process.platform==='win32')await cleanupStaleInstallers(engine.stateDir);await Promise.all([engine.youtube.restore(),engine.instagram.restore()]);await engine.init();engine.changed();}catch(error){engine.initializing=false;bootError=error.message;window.webContents.send('state:update',{...engine.snapshot(),bootError});}
 if(setupSmoke){
   const neededSetup=updates.needsSetup();
   let error=null;

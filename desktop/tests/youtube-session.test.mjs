@@ -3,9 +3,9 @@ import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,symlink} from 'node:fs/promi
 import {randomBytes,createCipheriv,createDecipheriv} from 'node:crypto';
 import {execFile} from 'node:child_process';import {promisify} from 'node:util';
 import path from 'node:path';import os from 'node:os';import {DatabaseSync} from 'node:sqlite';
-import {YouTubeSession,sessionCookies,cookieJar,parseCookieJar,firefoxProfiles,sessionRequired} from '../src/youtube-session.mjs';
+import {AccountSession,YouTubeSession,readSignInCookies,sessionCookies,cookieJar,parseCookieJar,firefoxProfiles,sessionRequired} from '../src/youtube-session.mjs';
 import {readFirefoxSession} from '../src/firefox-session-reader.mjs';
-import {LocalEngine} from '../src/engine.mjs';import {diagnosticReport} from '../src/diagnostics.mjs';import {safeError} from '../src/media.mjs';
+import {LocalEngine} from '../src/engine.mjs';import {diagnosticReport} from '../src/diagnostics.mjs';import {parseSource,safeError} from '../src/media.mjs';
 const video='https://www.youtube.com/watch?v=SfbOn9j2Tro';
 const rows=()=>[{domain:'.youtube.com',path:'/',secure:1,httpOnly:1,expires:Math.floor(Date.now()/1000)+3600,name:'SID',value:'SYNTHETIC_SESSION_ONLY'},
   {domain:'.example.com',path:'/',secure:1,httpOnly:0,expires:0,name:'other',value:'UNRELATED_SITE_NEVER_READ'}];
@@ -73,4 +73,113 @@ test('YouTube verification pauses the playlist with later entries pending; missi
   engine.playlists.groups=[{id:'g',status:'running',preference:{kind:'video',height:1080},directory:f.dir,entries:[1,2].map(index=>({key:String(index),index,source:video,title:'Fixture',status:'pending'}))}];
   await engine.pump();assert.equal(engine.playlists.groups[0].status,'paused');assert.equal(engine.playlists.groups[0].entries[0].status,'paused');assert.equal(engine.playlists.groups[0].entries[1].status,'pending');assert.match(engine.jobs[0].message,/Settings/);await engine.close();
   assert.match(safeError('ERROR: Video unavailable. This video is not available'),/unavailable, private or removed/);
+});
+
+const reel='https://www.instagram.com/reel/Fixture/';
+const instagramCookie={domain:'.instagram.com',path:'/',secure:true,httpOnly:true,expires:0,name:'sessionid',value:'SYNTHETIC_INSTAGRAM_ONLY'};
+
+test('embedded sign-in queries only its provider domain and independently filters returned cookies',async()=>{
+  const filters=[];
+  const cookies={get:async filter=>{
+    filters.push(filter);
+    return [
+      {...rows()[0],session:true},
+      {...instagramCookie,expirationDate:Math.floor(Date.now()/1000)+100.7},
+      {...instagramCookie,domain:'.instagram.com.example.com'},
+      {...rows()[0],domain:'.accounts.google.com'},
+      {...instagramCookie,expirationDate:1},
+    ];
+  }};
+  const youtube=await readSignInCookies(cookies,'youtube');
+  const instagram=await readSignInCookies(cookies,'instagram');
+  assert.deepEqual(filters,[{domain:'youtube.com'},{domain:'instagram.com'}]);
+  assert.deepEqual(youtube.map(cookie=>cookie.domain),['.youtube.com']);
+  assert.deepEqual(instagram.map(cookie=>cookie.domain),['.instagram.com']);
+  assert.ok(Number.isSafeInteger(instagram[0].expires));
+  assert.equal(youtube[0].expires,0);
+});
+
+test('Instagram sessions restore encrypted and clean temporary files without touching YouTube',async t=>{
+  const f=await fixture(t);
+  await f.session.remember(rows());
+  const options={stateDir:f.dir,crypto:f.options.crypto,provider:'instagram'};
+  const instagram=new AccountSession(options);
+  await instagram.restore();
+  await instagram.remember([instagramCookie,...rows()]);
+  assert.ok(!(await readFile(instagram.file)).includes(instagramCookie.value));
+  const reopened=new AccountSession(options);
+  const leftover=path.join(instagram.work,'cookies-00000000-0000-0000-0000-000000000000.txt');
+  await writeFile(leftover,'synthetic leftover');
+  await reopened.restore();
+  assert.equal(reopened.snapshot().connected,true);
+  await assert.rejects(readFile(leftover),{code:'ENOENT'});
+  let jar;
+  await assert.rejects(reopened.withCookies(reel,async file=>{
+    jar=file;
+    const contents=await readFile(file,'utf8');
+    assert.match(contents,/SYNTHETIC_INSTAGRAM_ONLY/);
+    assert.doesNotMatch(contents,/youtube\.com|example\.com/);
+    throw Error('simulated command failure');
+  }),/simulated command failure/);
+  await assert.rejects(readFile(jar),{code:'ENOENT'});
+  await reopened.withCookies(video,async file=>assert.equal(file,null));
+  await reopened.disconnect();
+  await assert.rejects(readFile(instagram.file),{code:'ENOENT'});
+  assert.equal(f.session.snapshot().connected,true);
+  await readFile(f.session.file);
+});
+
+test('Instagram requests first use only their saved session and block private or unverified posts',async t=>{
+  const f=await fixture(t);
+  await f.session.remember(rows());
+  const instagram=new AccountSession({provider:'instagram',stateDir:f.dir,crypto:f.options.crypto});
+  await instagram.remember([instagramCookie]);
+  const engine=new LocalEngine({stateDir:f.dir,toolsDir:f.dir,downloadsDir:f.dir});
+  engine.instagram=instagram;engine.youtube=f.session;
+  engine.proxy={origin:'http://127.0.0.1:1234'};
+  const calls=[];
+  let availability='public',anonymousId='fixture';
+  engine.runVerified=async(_binary,args)=>{
+    const usesCookies=args.includes('--cookies'),metadata=args.includes('--dump-single-json');
+    calls.push({usesCookies,metadata});
+    if(usesCookies){
+      const jar=await readFile(args[args.indexOf('--cookies')+1],'utf8');
+      assert.match(jar,/SYNTHETIC_INSTAGRAM_ONLY/);
+      assert.doesNotMatch(jar,/youtube\.com/);
+    }
+    if(metadata){
+      return JSON.stringify({id:usesCookies?'fixture':anonymousId,availability,
+        formats:[{format_id:'p',ext:'mp4',vcodec:'h264',acodec:'aac',url:'https://cdn.example.com/media.mp4'}]});
+    }
+    return 'downloaded';
+  };
+  const downloader=engine.tool('yt-dlp');
+  const post='https://www.instagram.com/creator.name/p/Fixture/';
+  await engine.run(downloader,['--dump-single-json','--',post]);
+  assert.deepEqual(calls.splice(0),[{usesCookies:true,metadata:true}]);
+  await engine.run(downloader,['--',post]);
+  assert.deepEqual(calls.splice(0),[{usesCookies:true,metadata:true},{usesCookies:true,metadata:false}]);
+  assert.deepEqual(await readdir(instagram.work),[]);
+  availability='private';
+  await assert.rejects(engine.run(downloader,['--',post]),/Only public or unlisted/);
+  assert.deepEqual(calls.splice(0),[{usesCookies:true,metadata:true}]);
+  availability=undefined;
+  anonymousId='unrelated';
+  await assert.rejects(engine.run(downloader,['--',post]),/could not verify/);
+  assert.deepEqual(calls.splice(0),[{usesCookies:true,metadata:true},{usesCookies:false,metadata:true}]);
+  anonymousId='fixture';
+  await engine.run(downloader,['--',post]);
+  assert.deepEqual(calls.splice(0),[{usesCookies:true,metadata:true},{usesCookies:false,metadata:true},{usesCookies:true,metadata:false}]);
+  await engine.run(downloader,['--','https://www.instagram.com.evil.test/reel/Fixture/']);
+  await engine.run(engine.tool('ffmpeg'),['--',post]);
+  assert.ok(calls.every(call=>!call.usesCookies));
+  assert.deepEqual(await readdir(instagram.work),[]);
+});
+test('Instagram tracking is stripped only from recognized media URLs',()=>{
+  assert.equal(parseSource(reel+'?lqvp=share&igsh=share&img_index=2#fragment').href,reel+'?img_index=2');
+  const other='https://www.instagram.com.example.com/reel/Fixture/?igsh=keep';
+  assert.equal(parseSource(other).href,other);
+  assert.equal(parseSource('https://www.instagram.com/creator.name/p/Fixture/?igsh=share').href,'https://www.instagram.com/creator.name/p/Fixture/');
+  const profile='https://www.instagram.com/example/?igsh=keep';
+  assert.equal(parseSource(profile).href,profile);
 });

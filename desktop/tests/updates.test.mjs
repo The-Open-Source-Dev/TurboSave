@@ -116,7 +116,7 @@ test('desktop update discovery selects a newer installable Windows release only'
   {tag_name:'desktop-v1.0.0',draft:true,assets:[asset('1.0.0','desktop-v1.0.0')]}
  ];
  let requested;const service=new UpdateService({engine:{},appVersion:'0.8.0-beta.5',read:async url=>{requested=url;return Buffer.from(JSON.stringify(releases));}});
- const info=await service.check('app');assert.equal(requested,`https://api.github.com/repos/${desktopRepo}/releases?per_page=30`);assert.equal(info.available,true);assert.equal(info.latest,'0.8.0-beta.7');assert.equal(info.releaseUrl,`https://github.com/${desktopRepo}/releases/tag/desktop-v0.8.0-beta.7`);
+ const info=await service.check('app');assert.equal(requested,`https://api.github.com/repos/${desktopRepo}/releases?per_page=100`);assert.equal(info.available,true);assert.equal(info.latest,'0.8.0-beta.7');assert.equal(info.releaseUrl,`https://github.com/${desktopRepo}/releases/tag/desktop-v0.8.0-beta.7`);
  releases[4].assets[0].browser_download_url='https://evil.example/setup.exe';assert.equal((await service.check('app',{force:true})).available,false);
 });
 test('source-only and Android releases do not claim a Windows update',async()=>{
@@ -178,7 +178,7 @@ test('verified installers launch silently and are detached only after Windows st
  const installer=path.join(os.tmpdir(),'TurboSave Setup.exe');
  let detached=false;
  await launchAppInstaller(installer,(file,args,options)=>{
-  assert.equal(file,installer);assert.deepEqual(args,['/S']);
+  assert.equal(file,installer);assert.deepEqual(args,['/S','/RELAUNCH']);
   assert.deepEqual(options,{detached:true,stdio:'ignore',shell:false,windowsHide:true});
   const child=new EventEmitter();child.unref=()=>{detached=true;};
   queueMicrotask(()=>child.emit('spawn'));
@@ -190,4 +190,21 @@ test('verified installers launch silently and are detached only after Windows st
   queueMicrotask(()=>child.emit('error',Error('launch failed')));
   return child;
  }),/launch failed/);
+});
+
+test('app update discovery follows canonical GitHub pagination past one hundred Android releases',async()=>{
+  const root='https://api.github.com/repos/'+desktopRepo+'/releases';
+  const requests=[];
+  const android=Array.from({length:100},(_,index)=>({tag_name:'android-v9.0.'+index,assets:[]}));
+  const tag='desktop-v0.8.2',name='TurboSave-Desktop-0.8.2-setup.exe';
+  const desktop={tag_name:tag,assets:[{name,size:20,browser_download_url:'https://github.com/'+desktopRepo+'/releases/download/'+tag+'/'+name}]};
+  const read=async(url,{onLink})=>{
+    requests.push(url);
+    const page=requests.length;
+    onLink('<https://api.github.com/repositories/1455128662/releases?per_page=100&page='+(page+1)+'>; rel="next"');
+    return Buffer.from(JSON.stringify(page===3?[desktop]:android));
+  };
+  const updater=new UpdateService({engine:{},appVersion:'0.8.1',read});
+  assert.equal((await updater.check('app')).latest,'0.8.2');
+  assert.deepEqual(requests,[root+'?per_page=100',root+'?per_page=100&page=2',root+'?per_page=100&page=3']);
 });

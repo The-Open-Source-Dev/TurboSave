@@ -37,6 +37,8 @@ test('Instagram post carousels pick a playable video and keep the same entry whe
   const info={_type:'playlist',entries:[{id:'photo',url:'https://cdn.example.com/photo.jpg'},blocked,first,second]};
   const chosen=inspectMediaInfo(url,info);
   assert.equal(chosen.info,first);
+  assert.deepEqual(inspectMediaInfo(new URL('https://www.instagram.com/creator.name/p/SomePost/'),info).carousel,chosen.carousel);
+  assert.throws(()=>inspectMediaInfo(new URL('https://www.instagram.com/accounts/nested/p/SomePost/'),info),/single public/);
   assert.deepEqual(chosen.carousel,{id:'first_1',position:3});
   assert.ok(chosen.formats.some(item=>item.kind==='video'));
   assert.deepEqual(inspectMediaInfo(url,{...info,entries:[second,first]},chosen.carousel.id).carousel,{id:'first_1',position:2});

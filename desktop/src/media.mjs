@@ -16,6 +16,19 @@ export function privateAddress(address) {
   return !Number.isInteger(first) || (first & 0xe000) !== 0x2000 || /^2001:(?:db8|0*):|^2002:/.test(value);
 }
 
+const instagramPostPath=/^\/(?:[a-z0-9_.]{1,30}\/)?p\/[\w-]+\/?$/i;
+const instagramOtherMediaPath=/^\/(?:reel|reels|tv)\/[\w-]+\/?$/;
+
+export function isInstagramPost(url) {
+  return isInstagramMediaUrl(url)&&instagramPostPath.test(url.pathname);
+}
+
+export function isInstagramMediaUrl(url) {
+  return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&
+    ['instagram.com','www.instagram.com'].includes(url.hostname)&&
+    (instagramPostPath.test(url.pathname)||instagramOtherMediaPath.test(url.pathname));
+}
+
 export function parseSource(value) {
   if (typeof value !== 'string' || value.length > 4096) throw new Error('Paste a public HTTPS video or audio link.');
   let url; try { url = new URL(value.trim()); } catch { throw new Error('This does not look like a complete link.'); }
@@ -24,6 +37,7 @@ export function parseSource(value) {
     /\.(?:localhost|local|internal|invalid|test|example)$/.test(host) || (net.isIP(host) && privateAddress(host))) {
     throw new Error('Use a public HTTPS link. Local files and private network addresses are not supported.');
   }
+  if(isInstagramMediaUrl(url))for(const name of ['lqvp','igsh'])if(url.searchParams.has(name))url.searchParams.delete(name);
   url.hash = ''; return url;
 }
 
@@ -58,6 +72,9 @@ export function videoDetails(info){
   return {creator:cleanText(info.channel||info.uploader||info.artist,160),viewCount:count(info.view_count),likeCount:count(info.like_count),uploadDate,description:cleanText(info.description,600)};
 }
 
+const hlsFormat=format=>/^m3u8(?:_native)?$/i.test(format.protocol||'')||/\.m3u8(?:[?#]|$)/i.test(format.url);
+const directClipFormat=format=>format.protocol==='https'&&/^https:\/\//i.test(format.url)&&!hlsFormat(format);
+
 export function formatsFor(info) {
   const source = (Array.isArray(info.formats) ? info.formats : [info]).filter(f => id(f.format_id) &&
     typeof f.url === 'string' && /^https?:/.test(f.url) && !f.has_drm && allowedExtensions.includes(f.ext) && (video(f) || audio(f) || unknown(f)));
@@ -66,8 +83,8 @@ export function formatsFor(info) {
   const add = (f, selector, extension, kind, sound, mode = 'original',track=null) => {
     let size=estimatedSize(f,info.duration);
     if(track){const other=estimatedSize(track,info.duration);size={filesize:size.filesize&&other.filesize?size.filesize+other.filesize:null,sizeEstimate:true};}
-    const partial=item=>item.protocol==='https'&&/^https:\/\//i.test(item.url);
-    result.push({ selector, extension, kind, sound, mode,clipCapable:partial(f)&&(!track||partial(track)),
+    result.push({ selector, extension, kind, sound, mode,clipCapable:directClipFormat(f)&&(!track||directClipFormat(track)),
+    clipUnsupportedReason:hlsFormat(f)||(track&&hlsFormat(track))?'hls':undefined,
     quality: f.height ? `${Math.round(f.height)}p` : kind === 'audio' && (f.abr || f.tbr) ? `${Math.round(f.abr || f.tbr)} kbps` : 'Original',
     height: Number(f.height) || 0,width:Number(f.width)||0, fps:Number(f.fps)||null,codec: String(f.vcodec==='none'?f.acodec:f.vcodec || f.acodec || '').split('.')[0].slice(0,24),...size });
   };
@@ -81,7 +98,7 @@ export function formatsFor(info) {
   for (const f of tracks) add(f, f.format_id, f.ext, 'audio', 'with');
   const best = tracks[0] || source.find(f => video(f) && audio(f));
   if (best && best.ext !== 'mp3') result.push({ selector: best.format_id, extension: 'mp3', kind: 'audio', sound: 'with',
-    quality: '192 kbps', height: 0, codec: 'MP3', mode: 'mp3',clipCapable:best.protocol==='https'&&/^https:\/\//i.test(best.url),...estimatedSize({tbr:192},info.duration||best.duration) });
+    quality: '192 kbps', height: 0, codec: 'MP3', mode: 'mp3',clipCapable:directClipFormat(best),clipUnsupportedReason:hlsFormat(best)?'hls':undefined,...estimatedSize({tbr:192},info.duration||best.duration) });
   const preferred = [...result.filter(f => f.mode === 'merge'), ...result.filter(f => f.mode !== 'merge')];
   const seen = new Set();
   return preferred.filter(f => { const key = [f.selector,f.mode].join(':'); if (seen.has(key)) return false; seen.add(key); return true; }).slice(0,200)

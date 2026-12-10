@@ -1,5 +1,13 @@
 # Changes
 
+## 0.8.2
+
+- Remove superseded engine files and reclaim space from abandoned app-managed engine folders.
+- Check up to three GitHub release pages for Windows updates.
+- Relaunch after an in-app silent update when Setup receives the explicit relaunch flag. An upgrade started by 0.8.1 or earlier may need to be reopened manually once.
+- Support Instagram profile-prefixed post links and keep optional YouTube and Instagram sessions encrypted on the PC.
+- Explain why HLS-only sources cannot be trimmed in Video Clipper.
+
 ## 0.8.1
 
 - Create the TurboSave Desktop shortcut in the Windows Start menu during interactive and silent installations.

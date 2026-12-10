@@ -247,7 +247,10 @@ $('#clip-form').addEventListener('submit',async event=>{
       option.value=format.id;return option;
     }));
     $('#clip-editor').hidden=false;$('#clip-poster').hidden=true;$('#clip-poster-status').hidden=false;
-    clipStatus(formats.length?'':'This source offers no formats compatible with section downloads.',!formats.length);
+    const hlsVideo=media.formats.some(format=>format.kind==='video'&&format.clipUnsupportedReason==='hls');
+    clipStatus(formats.length?'':hlsVideo?
+      'This video uses HLS streaming. TurboSave can only trim direct media files reliably. Try saving the full video from New download.':
+      'This source offers no formats compatible with section downloads.',!formats.length);
     if(media.thumbnail)void window.turbo.retryPreview({id:media.id}).then(result=>{
       if(clipMedia!==media||!result.preview||!/^data:image\//.test(result.preview))return;
       $('#clip-poster').src=result.preview;$('#clip-poster').hidden=false;$('#clip-poster-status').hidden=true;
@@ -402,15 +405,100 @@ function renderUpdates(){
   $('#check-app-update').disabled=checkingApp||updatingApp;
   $('#app-update-status').textContent=appUpdateMessage||(available?info.verificationMessage||'':info?.message||'');
 }
-let youtubeBusy=false,youtubeError='';
-function renderYouTube(){const connection=state?.youtube||{};$('#youtube-status').textContent=youtubeError||connection.warning||(connection.needsReconnect?'Reconnect needed. Verify in Firefox, then remember the session again.':connection.connected?'Session remembered on this PC.':'Not connected. Public links do not need a connection.');$('#youtube-connect').textContent=connection.connected?'Reconnect YouTube':'Connect YouTube';$('#youtube-connect').disabled=youtubeBusy||!!state?.initializing||!!state?.maintenance;$('#youtube-disconnect').hidden=!connection.connected;$('#youtube-disconnect').disabled=youtubeBusy||!!state?.maintenance;}
-async function youtubeAction(work){if(youtubeBusy)return;youtubeError='';youtubeBusy=true;renderYouTube();$('#youtube-open').disabled=$('#youtube-remember').disabled=true;try{await work();}catch(error){youtubeError=error.message;$('#youtube-dialog-status').textContent=error.message;}finally{youtubeBusy=false;$('#youtube-open').disabled=$('#youtube-remember').disabled=!$('#youtube-profile').options.length;renderYouTube();}}
-$('#youtube-connect').addEventListener('click',()=>youtubeAction(async()=>{const dialog=$('#youtube-dialog');$('#youtube-dialog-status').textContent='Looking for Firefox profiles…';$('#youtube-profile').replaceChildren();dialog.showModal();$('#youtube-title').focus();const result=await window.turbo.youtubeProfiles();for(const profile of result.profiles){const option=element('option',null,profile.name);option.value=profile.id;$('#youtube-profile').append(option);}$('#youtube-dialog-status').textContent=result.profiles.length?'Sign in in Firefox, then return here. Downloads must be paused before remembering a session.':'No Firefox profiles found. Install and open Firefox, visit YouTube, then close and reopen this connection guide.';}));
-$('#youtube-close').addEventListener('click',()=>{if(!youtubeBusy)$('#youtube-dialog').close();});
-$('#youtube-dialog').addEventListener('cancel',event=>{if(youtubeBusy)event.preventDefault();});
-$('#youtube-open').addEventListener('click',()=>youtubeAction(async()=>{await window.turbo.openYouTube($('#youtube-profile').value);$('#youtube-dialog-status').textContent='Complete sign-in or verification in Firefox. Then return here.';}));
-$('#youtube-remember').addEventListener('click',()=>youtubeAction(async()=>{const result=await window.turbo.connectYouTube($('#youtube-profile').value);if(result.cancelled){$('#youtube-dialog-status').textContent='Permission cancelled. No session was copied.';return;}state.youtube=result;$('#youtube-dialog').close();notify('YouTube session remembered. Retry the video or resume the playlist.');}));
-$('#youtube-disconnect').addEventListener('click',()=>youtubeAction(async()=>{state.youtube=await window.turbo.disconnectYouTube();notify('YouTube session removed from TurboSave. Firefox stays signed in.');}));
+const accountLabels={youtube:'YouTube',instagram:'Instagram'};
+const accountMessages={};
+let pendingAccount=null,accountBusy=false;
+function renderAccounts(){
+  const disabled=accountBusy||Boolean(state?.initializing||state?.updateBusy||state?.maintenance);
+  for(const [provider,name] of Object.entries(accountLabels)){
+    const connection=state?.[provider]||{},connect=$('#'+provider+'-connect'),disconnect=$('#'+provider+'-disconnect');
+    $('#'+provider+'-status').textContent=accountMessages[provider]||connection.warning||(connection.needsReconnect?'Reconnect needed.':connection.connected?'Saved locally on this PC':'Not connected');
+    connect.textContent=connection.connected?'Reconnect':'Connect';
+    connect.setAttribute('aria-label',connect.textContent+' '+name);
+    connect.setAttribute('aria-expanded',String(pendingAccount===provider));
+    connect.disabled=disconnect.disabled=disabled;
+    disconnect.hidden=!connection.connected&&!connection.warning;
+  }
+  $('#account-confirmation').hidden=!pendingAccount;
+  $('#youtube-firefox').hidden=pendingAccount!=='youtube';
+  $('#account-sign-in').disabled=$('#youtube-firefox').disabled=disabled;
+  $('#youtube-open').disabled=$('#youtube-remember').disabled=disabled||!$('#youtube-profile').options.length;
+}
+function closeAccountNotice(focus=true){
+  const provider=pendingAccount;
+  pendingAccount=null;
+  renderAccounts();
+  if(focus&&provider)$('#'+provider+'-connect').focus();
+}
+async function accountAction(provider,work){
+  if(accountBusy)return;
+  accountMessages[provider]='';
+  accountBusy=true;
+  renderAccounts();
+  try{await work();}
+  catch(error){
+    accountMessages[provider]=error.message;
+    if(provider==='youtube')$('#youtube-dialog-status').textContent=error.message;
+  }finally{accountBusy=false;renderAccounts();}
+}
+for(const [provider,name] of Object.entries(accountLabels)){
+  $('#'+provider+'-connect').addEventListener('click',()=>{
+    pendingAccount=provider;
+    $('#account-confirmation-title').textContent='Before you connect '+name;
+    $('#account-sign-in-help').textContent='Sign in on the official page, then choose Save session in the window menu.'+
+      (provider==='youtube'?' If Google blocks the built-in window, use Firefox.':' TurboSave uses your session for Instagram requests and checks that the post is public before saving media.');
+    renderAccounts();
+    $('#account-confirmation-title').focus();
+  });
+  $('#'+provider+'-disconnect').addEventListener('click',()=>accountAction(provider,async()=>{
+    state[provider]=await window.turbo.disconnectAccount(provider);
+    notify(name+' session removed from TurboSave.');
+  }));
+}
+$('#account-cancel').addEventListener('click',()=>closeAccountNotice());
+$('#account-sign-in').addEventListener('click',async()=>{
+  const provider=pendingAccount;
+  if(!provider||accountBusy)return;
+  closeAccountNotice(false);
+  await accountAction(provider,async()=>{
+    const result=await window.turbo.connectAccount(provider);
+    if(result.cancelled)return;
+    state[provider]=result;
+    notify(accountLabels[provider]+' session saved on this PC.');
+  });
+  $('#'+provider+'-connect').focus();
+});
+$('#youtube-firefox').addEventListener('click',()=>{
+  closeAccountNotice(false);
+  return accountAction('youtube',async()=>{
+    const dialog=$('#youtube-dialog');
+    $('#youtube-dialog-status').textContent='Looking for Firefox profiles…';
+    $('#youtube-profile').replaceChildren();
+    dialog.showModal();
+    $('#youtube-title').focus();
+    const result=await window.turbo.youtubeProfiles();
+    for(const profile of result.profiles){
+      const option=element('option',null,profile.name);
+      option.value=profile.id;
+      $('#youtube-profile').append(option);
+    }
+    $('#youtube-dialog-status').textContent=result.profiles.length?'Sign in in Firefox, then return here.':'No Firefox profiles found. Visit YouTube in Firefox, then reopen this guide.';
+  });
+});
+$('#youtube-close').addEventListener('click',()=>{if(!accountBusy)$('#youtube-dialog').close();});
+$('#youtube-dialog').addEventListener('cancel',event=>{if(accountBusy)event.preventDefault();});
+$('#youtube-dialog').addEventListener('close',()=>$('#youtube-connect').focus());
+$('#youtube-open').addEventListener('click',()=>accountAction('youtube',async()=>{
+  await window.turbo.openYouTube($('#youtube-profile').value);
+  $('#youtube-dialog-status').textContent='Complete sign-in or verification in Firefox. Then return here.';
+}));
+$('#youtube-remember').addEventListener('click',()=>accountAction('youtube',async()=>{
+  const result=await window.turbo.connectYouTube($('#youtube-profile').value);
+  if(result.cancelled){$('#youtube-dialog-status').textContent='Permission cancelled.';return;}
+  state.youtube=result;
+  $('#youtube-dialog').close();
+  notify('YouTube session saved on this PC.');
+}));
 function update(value){const wasSettingUp=state&&(state.initializing||state.maintenance||!state.ready),previousDefault=state?.downloadsDir;state={...state,...value};
   for(const c of Object.values(composers)){if(c.directory===previousDefault&&!c.media)c.directory=state.downloadsDir;c.sync();}
   $('#settings-folder').textContent=state.downloadsDir;$('#engine-status').textContent=state.maintenance?'UPDATING':state.ready?'READY':state.initializing?'CHECKING…':'NEEDS ATTENTION';$('#version').textContent=state.version?'· '+state.version:'';
@@ -420,7 +508,7 @@ function update(value){const wasSettingUp=state&&(state.initializing||state.main
   $('#setup-retry').hidden=!!(state.initializing||state.maintenance||state.bootError);
   setupPanel.hidden=!settingUp;
   if(state.initializing)message('');else if(state.maintenance)message(state.toolStatus||'Updating download tools…');else if(!state.ready)message(state.bootError||state.engineUpdateWarning||'Open Settings to retry setup.',true);else if(wasSettingUp)message('');
-  renderJobs();renderDrafts();renderWelcome();renderPlaylistGroups();renderUpdates();renderYouTube();playlistSelection();syncClipper();$('#playlist-folder').textContent=playlistState.directory||state.downloadsDir||'';$('#playlist-fetch').disabled=playlistState.busy||!state.ready||!state.onboardingComplete;
+  renderJobs();renderDrafts();renderWelcome();renderPlaylistGroups();renderUpdates();renderAccounts();playlistSelection();syncClipper();$('#playlist-folder').textContent=playlistState.directory||state.downloadsDir||'';$('#playlist-fetch').disabled=playlistState.busy||!state.ready||!state.onboardingComplete;
 }
 window.turbo.subscribe(update);window.turbo.state().then(update).catch(error=>message(error.message,true));
 document.addEventListener('keydown',event=>{if($('#welcome').open||$('#guide-dialog').open)return;if(event.ctrlKey&&event.key.toLowerCase()==='l'){event.preventDefault();view(workflow);const input=workflow==='playlists'?$('#playlist-url'):composers[workflow].q('source-url');input.focus();input.select();}if(event.ctrlKey&&event.key.toLowerCase()==='j'){event.preventDefault();view('activity');}});

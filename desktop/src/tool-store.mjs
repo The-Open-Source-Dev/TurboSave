@@ -1,19 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,readFile,writeFile,rename,lstat,rm} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rename,lstat,realpath,readdir,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {windowsSystemTool} from './system-tools.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const names={ffmpeg:['ffmpeg','ffprobe'],node:['node']};
 const quote=value=>"'"+value.replaceAll("'","''")+"'";
+const managedName=/^(?:ffmpeg|node)-[\w.+-]{1,80}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+export async function engineDirectory(stateDir,name,create=false){
+  const directory=path.join(stateDir,name);
+  if(create)await mkdir(directory,{recursive:true});
+  const details=await lstat(directory);
+  if(!details.isDirectory()||details.isSymbolicLink()||await realpath(directory)!==path.join(await realpath(stateDir),name)){
+    throw Error('The app’s engine folder is redirected.');
+  }
+  return directory;
+}
+
 export class ToolStore{
   constructor(engine){this.engine=engine;this.records={};}
   async restore(){
-    const e=this.engine;let saved;try{saved=JSON.parse(await readFile(path.join(e.stateDir,'tools-state.json'),'utf8'));}catch{return;}
+    const e=this.engine;let saved,base;
+    try{base=await engineDirectory(e.stateDir,'managed-tools');}
+    catch(error){if(error.code!=='ENOENT')e.engineUpdateWarning='The saved tool folder could not be verified.';return;}
+    try{saved=JSON.parse(await readFile(path.join(e.stateDir,'tools-state.json'),'utf8'));}
+    catch(error){if(error.code!=='ENOENT'){e.engineUpdateWarning='The saved tool records could not be read.';return;}saved={};}
+    if(!saved||typeof saved!=='object'||Array.isArray(saved)){e.engineUpdateWarning='The saved tool records could not be read.';return;}
     for(const kind of Object.keys(names))try{
       const record=saved[kind];if(!record||record.enabled===false)continue;
-      if(!/^[a-zA-Z0-9._-]{1,100}$/.test(record.folder)||!Array.isArray(record.files))throw Error();
-      const dir=path.join(e.stateDir,'managed-tools',record.folder),dirInfo=await lstat(dir);if(!dirInfo.isDirectory()||dirInfo.isSymbolicLink())throw Error();
+      if(typeof record.folder!=='string'||!/^\w[\w.+-]{0,125}$/.test(record.folder)||!Array.isArray(record.files))throw Error();
+      const dir=path.join(base,record.folder),dirInfo=await lstat(dir);if(!dirInfo.isDirectory()||dirInfo.isSymbolicLink())throw Error();
       for(const name of names[kind]){
         const expected=record.files.find(f=>f.name===name),file=path.join(dir,name+'.exe'),info=await lstat(file);
         if(!expected||!info.isFile()||info.isSymbolicLink()||info.size>200_000_000||!/^[a-f0-9]{64}$/.test(expected.sha256))throw Error();
@@ -21,11 +38,24 @@ export class ToolStore{
       }
       this.records[kind]=record;for(const name of names[kind])e.toolOverrides[name]=path.join(dir,name+'.exe');
     }catch{e.engineUpdateWarning='A saved tool failed verification.';}
+    await this.prune();
+  }
+  async prune(){
+    const keep=new Set(Object.values(this.records).filter(record=>record.enabled!==false).map(record=>record.folder));
+    try{
+      const directory=await engineDirectory(this.engine.stateDir,'managed-tools');
+      for(const entry of await readdir(directory,{withFileTypes:true})){
+        if(entry.isDirectory()&&managedName.test(entry.name)&&!keep.has(entry.name)){
+          await rm(path.join(directory,entry.name),{recursive:true,force:true}).catch(()=>{});
+        }
+      }
+    }catch{/* Cleanup is best effort. Active engines remain usable. */}
   }
   async install(kind,bytes,{version,sha256}){
     if(!names[kind]||!/^[\w.+-]{1,80}$/.test(version)||hash(bytes)!==sha256)throw Error('Tool archive verification failed.');
-    const e=this.engine,folder=`${kind}-${version}-${randomUUID()}`,dir=path.join(e.stateDir,'managed-tools',folder);
-    await mkdir(dir,{recursive:true});const archive=path.join(dir,'verified.zip');let installed=false;
+    const e=this.engine,folder=kind+'-'+version+'-'+randomUUID();
+    const dir=path.join(await engineDirectory(e.stateDir,'managed-tools',true),folder);
+    await mkdir(dir);const archive=path.join(dir,'verified.zip');let installed=false;
     try{
       await writeFile(archive,bytes,{flag:'wx'});
       const extracts=names[kind].map(name=>`$entry=@($zip.Entries|Where-Object {$_.FullName.EndsWith(${quote('/'+(kind==='ffmpeg'?'bin/':'')+name+'.exe')})});if($entry.Count -ne 1 -or $entry[0].Length -gt 200000000){throw 'Unexpected archive content'};[IO.Compression.ZipFileExtensions]::ExtractToFile($entry[0],${quote(path.join(dir,name+'.exe'))},$false);`).join('');
@@ -47,6 +77,7 @@ export class ToolStore{
       if(!installed)try{await rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}
       catch{e.engineUpdateWarning='An incomplete engine update folder could not be removed. Restart TurboSave and retry repair.';e.changed();}
     }
+    await this.prune();
   }
   async save(){const file=path.join(this.engine.stateDir,'tools-state.json');await writeFile(file+'.tmp',JSON.stringify(this.records),{mode:0o600});await rename(file+'.tmp',file);}
   async rollback(kind){

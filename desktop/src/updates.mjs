@@ -36,7 +36,7 @@ export function desktopRelease(releases,current){
   }
   return best||{kind:'app',current,available:false,message:'No newer installable Windows release is published yet. Source-only and Android releases are excluded.'};
 }
-export async function githubBytes(value,{limit=2_000_000,signal=AbortSignal.timeout(20_000),onProgress}={}){
+export async function githubBytes(value,{limit=2_000_000,signal=AbortSignal.timeout(20_000),onProgress,onLink}={}){
   for(let hop=0;hop<5;hop++){
     const parsed=new URL(value);if(parsed.protocol!=='https:'||!hosts.has(parsed.hostname)||parsed.username||parsed.password||parsed.port)throw Error('Update host is not trusted.');
     signal.throwIfAborted();let onAbort;
@@ -49,14 +49,14 @@ export async function githubBytes(value,{limit=2_000_000,signal=AbortSignal.time
         const total=Number(response.headers['content-length']);
         if(total>limit){response.destroy();reject(Error('Update response is too large.'));return;}
         let size=0;const chunks=[];response.on('data',chunk=>{size+=chunk.length;if(size>limit){response.destroy();reject(Error('Update response is too large.'));}else{chunks.push(chunk);onProgress?.(size,total);}});
-        response.on('end',()=>resolve({bytes:Buffer.concat(chunks)}));response.on('aborted',()=>reject(Error('Update download was interrupted.')));
+        response.on('end',()=>resolve({bytes:Buffer.concat(chunks),link:response.headers.link}));response.on('aborted',()=>reject(Error('Update download was interrupted.')));
       });request.on('error',reject);request.end();
-    });if(result.bytes)return result.bytes;value=result.redirect;
+    });if(result.bytes){onLink?.(result.link);return result.bytes;}value=result.redirect;
   }throw Error('Too many update redirects.');
 }
 export function checksumFor(text,name){const line=String(text).split(/\r?\n/).find(line=>new RegExp(`^[a-fA-F0-9]{64}\\s+\\*?${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}$`).test(line.trim()));if(!line)throw Error('The official release has no matching SHA-256 checksum.');return line.trim().slice(0,64).toLowerCase();}
 export async function launchAppInstaller(installer,spawnProcess=spawn){
-  const child=spawnProcess(installer,['/S'],{detached:true,stdio:'ignore',shell:false,windowsHide:true});
+  const child=spawnProcess(installer,['/S','/RELAUNCH'],{detached:true,stdio:'ignore',shell:false,windowsHide:true});
   await once(child,'spawn');
   child.unref();
 }
@@ -91,17 +91,41 @@ export class UpdateService{
     this.appCheckTask=this.loadAppUpdate(force);
     try{return await this.appCheckTask;}finally{this.appCheckTask=null;}
   }
+  async desktopReleases(){
+    const endpoint='https://api.github.com/repos/'+desktopRepo+'/releases';
+    let url=endpoint+'?per_page=100';
+    const releases=[];
+    const signal=AbortSignal.timeout(30_000);
+    for(let page=1;page<=3&&url;page++){
+      let link;
+      const data=JSON.parse((await this.read(url,{limit:8_000_000,signal,onLink:value=>{link=value;}})).toString('utf8'));
+      if(!Array.isArray(data))throw Error('GitHub returned an invalid release list.');
+      for(const release of data){
+        if(!release?.draft&&/^desktop-v\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(release?.tag_name||'')){
+          const assets=(Array.isArray(release.assets)?release.assets:[]).map(({name,size,browser_download_url})=>({name,size,browser_download_url}));
+          releases.push({tag_name:release.tag_name,assets});
+        }
+      }
+      const next=String(link||'').match(/<([^>]+)>;\s*rel="next"/i)?.[1];
+      const target=next&&new URL(next);
+      // Only follow the next page of this exact repository's release feed.
+      url=target&&target.origin==='https://api.github.com'&&!target.username&&!target.password&&!target.hash&&
+        (target.origin+target.pathname===endpoint||/^\/repositories\/\d+\/releases$/.test(target.pathname))&&
+        target.searchParams.get('page')===String(page+1)?endpoint+'?per_page=100&page='+(page+1):null;
+    }
+    return releases;
+  }
   async loadAppUpdate(force){
     const file=this.engine.stateDir&&path.join(this.engine.stateDir,'app-check.json');
     let record;
     if(file&&!force){
-      try{const cached=JSON.parse(await readFile(file,'utf8'));if(fresh(cached.checkedAt)&&Array.isArray(cached.releases))record=cached;}catch{}
+      try{const cached=JSON.parse(await readFile(file,'utf8'));if(cached.schema===2&&fresh(cached.checkedAt)&&Array.isArray(cached.releases))record=cached;}catch{}
     }
     let info;
     try{
       if(!record){
-        const releases=JSON.parse((await this.read(`https://api.github.com/repos/${desktopRepo}/releases?per_page=30`)).toString('utf8'));
-        record={checkedAt:Date.now(),releases};
+        const releases=await this.desktopReleases();
+        record={schema:2,checkedAt:Date.now(),releases};
       }
       info={...desktopRelease(record.releases,this.appVersion),verifiedInstaller:false};
       if(info.available&&this.canInstallApp){

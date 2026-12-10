@@ -1,6 +1,6 @@
 {
   "name": "turbosave-desktop",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "A local, open-source media downloader powered by yt-dlp and FFmpeg.",
   "author": "TurboSave contributors",
   "license": "GPL-3.0-only",

@@ -64,7 +64,10 @@ test('NSIS repairs a missing branded Start Menu link before its silent relaunch 
   const create=installer.indexOf('CreateShortCut "$newStartMenuLink" "$appExe" "" "$appExe" 0');
   const identity=installer.indexOf('WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"');
   const relaunch=installer.indexOf('${StdUtils.ExecShellAsUser}');
-  assert.ok(missing>=0&&missing<create&&create<identity&&identity<relaunch);
+  const silent=installer.indexOf('${If} ${Silent}');
+  const explicit=installer.indexOf('${GetOptions} $R0 "/RELAUNCH" $R1');
+  assert.ok(missing>=0&&missing<create&&create<identity&&identity<silent&&silent<explicit&&explicit<relaunch);
+  assert.ok(installer.includes('!define isForceRun `0 == 1`'));
 });
 
 test('ICO small frames are uncompressed BGRA DIBs and its 256px frame is PNG',async()=>{
