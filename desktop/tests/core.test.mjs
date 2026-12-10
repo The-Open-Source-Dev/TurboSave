@@ -32,7 +32,11 @@ test('subprocess environment never inherits provider keys or executable injectio
   try{const env=processEnv();assert.equal(env.TURBOSAVE_TEST_SECRET,undefined);assert.equal(env.NODE_OPTIONS,undefined);assert.equal(env.ELECTRON_RUN_AS_NODE,undefined);}finally{delete process.env.TURBOSAVE_TEST_SECRET;delete process.env.NODE_OPTIONS;}
 });
 test('source errors are meaningful and never echo remote output or keys',()=>{
-  assert.match(safeError('ERROR: HTTP 403 token=secret'),/verification|restricting/);
+  const forbidden=safeError('ERROR: HTTP 403 token=secret');
+  assert.match(forbidden,/Update yt-dlp in Settings/);
+  assert.doesNotMatch(forbidden,/sign-in|verification|secret/);
+  assert.match(safeError('ERROR: signature extraction failed'),/Update yt-dlp/);
+  assert.match(safeError('ERROR: Sign in to confirm your account'),/sign-in or verification/);
   const instagram=safeError('ERROR: [Instagram] fixture: Instagram sent an empty media response. Use --cookies for authentication. https://example.com/?key=secret');
   assert.match(instagram,/^Instagram did not provide downloadable media/);
   assert.doesNotMatch(instagram,/sign-in|cookies|secret|https:/);

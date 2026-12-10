@@ -18,7 +18,14 @@ namespace TurboSaveBrandingProbe {
  public static class Probe {
   [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr hwnd,ref Guid iid,[MarshalAs(UnmanagedType.Interface)] out PropertyStore store);
   [DllImport("ole32.dll")] static extern int PropVariantClear(ref Variant value);
-  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd,uint message,IntPtr wParam,IntPtr lParam);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+  static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint message,IntPtr wParam,IntPtr lParam,uint flags,uint timeout,out IntPtr result);
+  public static IntPtr ReadIcon(IntPtr hwnd,int size) {
+   IntPtr result;
+   if(SendMessageTimeout(hwnd,0x7f,(IntPtr)size,IntPtr.Zero,2,2000,out result)==IntPtr.Zero)
+     throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+   return result;
+  }
   public static string Read(IntPtr hwnd,uint id) {
    Guid iid=new Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"); PropertyStore store;
    Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(hwnd,ref iid,out store));
@@ -39,20 +46,52 @@ if (-not $taskProcess.MainWindowHandle) { throw 'The target has no visible windo
 $taskHandle = $taskProcess.MainWindowHandle
 $taskOutput = Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\taskbar-branding'
 New-Item -ItemType Directory -Path $taskOutput -Force | Out-Null
+$windowIcons = [ordered]@{}
 foreach ($taskKind in @(@{Name='small';Value=0},@{Name='big';Value=1})) {
-    $taskIconHandle = [TurboSaveBrandingProbe.Probe]::SendMessage($taskHandle,127,[IntPtr]$taskKind.Value,[IntPtr]::Zero)
+    $taskIconHandle = [TurboSaveBrandingProbe.Probe]::ReadIcon($taskHandle,$taskKind.Value)
+    $windowIcons[$taskKind.Name] = $null
     if ($taskIconHandle -ne [IntPtr]::Zero) {
         $taskBitmap = [System.Drawing.Icon]::FromHandle($taskIconHandle).ToBitmap()
-        try { $taskBitmap.Save((Join-Path $taskOutput ('window-'+$taskKind.Name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png) } finally { $taskBitmap.Dispose() }
+        try {
+            $imagePath = Join-Path $taskOutput ('window-'+$taskKind.Name+'.png')
+            $taskBitmap.Save($imagePath,[System.Drawing.Imaging.ImageFormat]::Png)
+            $windowIcons[$taskKind.Name] = $imagePath
+        } finally { $taskBitmap.Dispose() }
     }
 }
+$startFolders = @([Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('CommonPrograms'))
+$shell = New-Object -ComObject Shell.Application
+$shortcutReader = New-Object -ComObject WScript.Shell
+$startMenuShortcuts = @(
+    foreach ($folder in $startFolders) {
+        $link = Join-Path $folder 'TurboSave Desktop.lnk'
+        if (!(Test-Path -LiteralPath $link)) { continue }
+        $target = $shortcutReader.CreateShortcut($link)
+        if ($target.TargetPath -ne $taskProcess.Path) { continue }
+        $item = $shell.NameSpace($folder).ParseName('TurboSave Desktop.lnk')
+        [ordered]@{
+            path=$link
+            appId=$item.ExtendedProperty('System.AppUserModel.ID')
+            target=$target.TargetPath
+            icon=$target.IconLocation
+        }
+    }
+)
+$windowAppId = [TurboSaveBrandingProbe.Probe]::Read($taskHandle,5)
+$apps = $shell.NameSpace('shell:AppsFolder')
+$appEntry = if($windowAppId -and $apps) { $apps.ParseName($windowAppId) }
 $taskReport = [ordered]@{
     processId=$taskProcess.Id
     executable=$taskProcess.Path
-    appId=[TurboSaveBrandingProbe.Probe]::Read($taskHandle,5)
+    appId=$windowAppId
     relaunchCommand=[TurboSaveBrandingProbe.Probe]::Read($taskHandle,2)
     taskbarIconResource=[TurboSaveBrandingProbe.Probe]::Read($taskHandle,3)
     relaunchDisplayName=[TurboSaveBrandingProbe.Probe]::Read($taskHandle,4)
+    startMenuShortcuts=$startMenuShortcuts
+    appsFolderEntry=if($appEntry) {
+        [ordered]@{name=$appEntry.Name;target=$appEntry.ExtendedProperty('System.Link.TargetParsingPath')}
+    }
+    windowIcons=$windowIcons
 }
 $taskReport | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $taskOutput 'windows-properties.json') -Encoding UTF8
 $taskReport | ConvertTo-Json

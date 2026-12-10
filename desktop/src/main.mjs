@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, writeFile, stat,readFile } from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {readFileSync,existsSync} from 'node:fs';
-import {APP_ID,APP_NAME,taskbarDetails} from './branding.mjs';
+import {APP_ID,APP_NAME,appIdFor,isBrandedStartShortcut,isLegacyDevShortcut,taskbarDetails} from './branding.mjs';
 import { LocalEngine } from './engine.mjs';
 import { assertTrustedSender,isTrustedUiUrl } from './trusted-frame.mjs';
 import {launchAppInstaller,UpdateService} from './updates.mjs';
@@ -15,7 +15,7 @@ import {diagnosticReport} from './diagnostics.mjs';
 import {YouTubeSession,firefoxProfiles} from './youtube-session.mjs';
 import {cleanupInstallerDirectory,cleanupStaleInstallers} from './installer-staging.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
-if(process.platform==='win32')app.setAppUserModelId(APP_ID);
+if(process.platform==='win32')app.setAppUserModelId(appIdFor(app.isPackaged));
 const selfTestsEnabled=!app.isPackaged||(JSON.parse(readFileSync(path.join(root,'package.json'),'utf8')).turbosavePackagedSelfTests===true);
 const selfTest=flag=>selfTestsEnabled&&process.argv.includes(flag);
 const smoke=selfTest('--smoke-test');
@@ -46,14 +46,43 @@ app.whenReady().then(async()=>{
 Menu.setApplicationMenu(null);
 const brandIcon=nativeImage.createFromBuffer(readFileSync(path.join(root,'build-resources','icon.png')));
 if(brandIcon.isEmpty())throw Error('The TurboSave logo could not be loaded.');
-const taskbarIconPath=app.isPackaged?path.join(process.resourcesPath,'branding','turbosave.ico'):path.join(root,'build-resources','icon.ico');
 const portable=process.env.PORTABLE_EXECUTABLE_FILE;
 const relaunchExecutable=app.isPackaged&&typeof portable==='string'&&path.isAbsolute(portable)&&!/["\r\n]/.test(portable)&&path.extname(portable).toLowerCase()==='.exe'&&existsSync(portable)?portable:process.execPath;
-const windowsBranding=process.platform==='win32'?taskbarDetails({executable:relaunchExecutable,iconPath:taskbarIconPath}):null;
-// Update only our existing installer-created shortcuts; never create or repin items.
-if(windowsBranding&&app.isPackaged&&!portable)for(const shortcut of [path.join(app.getPath('desktop'),'TurboSave Desktop.lnk'),path.join(app.getPath('appData'),'Microsoft','Windows','Start Menu','Programs','TurboSave Desktop.lnk')]){
-  try{const current=shell.readShortcutLink(shortcut);if(path.resolve(current.target).toLowerCase()===path.resolve(process.execPath).toLowerCase())shell.writeShortcutLink(shortcut,'update',{icon:taskbarIconPath,iconIndex:0,appUserModelId:APP_ID});}catch{}
+// Use the executable's embedded icon for the Windows taskbar and its shortcuts.
+const windowIconPath=app.isPackaged?path.join(process.resourcesPath,'branding','turbosave.ico'):path.join(root,'build-resources','icon.ico');
+const windowIcon=process.platform==='win32'?windowIconPath:brandIcon;
+const taskbarIconPath=app.isPackaged?relaunchExecutable:windowIconPath;
+let useStartMenuShortcut=false;
+if(process.platform==='win32'&&app.isPackaged&&!portable){
+  const installedPath=path.normalize(process.execPath).toLowerCase();
+  const programs=['Microsoft','Windows','Start Menu','Programs',APP_NAME+'.lnk'];
+  const userStart=path.join(app.getPath('appData'),...programs);
+  // Older development runs registered Electron.lnk under the installed app ID.
+  const legacyDev=path.join(path.dirname(userStart),'Electron.lnk');
+  try{
+    if(isLegacyDevShortcut(shell.readShortcutLink(legacyDev))){
+      shell.writeShortcutLink(legacyDev,'update',{appUserModelId:appIdFor(false)});
+    }
+  }catch{}
+  const personalShortcuts=[path.join(app.getPath('desktop'),APP_NAME+'.lnk'),userStart];
+  for(const shortcut of personalShortcuts){
+    try{
+      const current=shell.readShortcutLink(shortcut);
+      if(path.normalize(current.target).toLowerCase()===installedPath&&!isBrandedStartShortcut(current,process.execPath)){
+        shell.writeShortcutLink(shortcut,'update',{icon:taskbarIconPath,iconIndex:0,appUserModelId:APP_ID});
+      }
+    }catch{}
+  }
+  const startLinks=[userStart];
+  if(process.env.ProgramData)startLinks.push(path.join(process.env.ProgramData,...programs));
+  useStartMenuShortcut=startLinks.some(shortcut=>{
+    try{return isBrandedStartShortcut(shell.readShortcutLink(shortcut),process.execPath);}catch{return false;}
+  });
 }
+// Installed copies with a registered Start shortcut let Windows use its icon.
+const windowsBranding=process.platform==='win32'?taskbarDetails({
+  executable:relaunchExecutable,iconPath:taskbarIconPath,isPackaged:app.isPackaged,useStartMenuShortcut
+}):null;
 engine=new LocalEngine({toolsDir:app.isPackaged?path.join(process.resourcesPath,'tools'):path.join(root,'vendor'),
   stateDir:app.getPath('userData'),downloadsDir:testLaunch?path.join(app.getPath('userData'),'downloads'):path.join(app.getPath('downloads'),'TurboSave')});
 const firefoxRoot=youtubeSmoke?path.join(app.getPath('userData'),'firefox-fixture'):path.join(app.getPath('appData'),'Mozilla','Firefox');
@@ -65,9 +94,9 @@ engine.youtube=new YouTubeSession({stateDir:engine.stateDir,crypto:sessionCrypto
   catch{throw Error('Firefox session could not be read. Close Firefox, then try Remember this session again.');}
 }});
 window=new BrowserWindow({width:1220,height:820,minWidth:880,minHeight:620,backgroundColor:'#10141b',title:'TurboSave Desktop',
-  icon:brandIcon,show:false,
+  icon:windowIcon,show:false,
   webPreferences:{preload:path.join(root,'src','preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,devTools:!app.isPackaged}});
-function applyTaskbarBranding(){window.setIcon(brandIcon);if(windowsBranding)window.setAppDetails(windowsBranding);}
+function applyTaskbarBranding(){window.setIcon(windowIcon);if(windowsBranding)window.setAppDetails(windowsBranding);}
 applyTaskbarBranding();window.on('show',applyTaskbarBranding);
 window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
 window.webContents.on('will-navigate',(event,url)=>{if(!isTrustedUiUrl(url,uiUrl))event.preventDefault();});
@@ -93,7 +122,7 @@ function updateTray(state){
 let workflowWrite=Promise.resolve();
 engine.on('state',state=>{if(!window?.isDestroyed())window.webContents.send('state:update',state);updateTray(state);
   for(const job of state.jobs){const previous=previousStatuses.get(job.id);if(state.settings.notifications&&previous&&previous!==job.status&&['completed','failed'].includes(job.status)&&Notification.isSupported()){
-    try{const notification=new Notification({title:job.status==='completed'?'TurboSave download completed':'TurboSave needs your attention',body:job.status==='completed'?'Your file is ready in the selected download folder.':'Open Activity to review the failed download.',icon:brandIcon});notification.on('click',()=>{showApp();window.webContents.send('app:navigate','activity');});notification.show();}catch{}
+    try{const notification=new Notification({title:job.status==='completed'?'TurboSave download completed':'TurboSave needs your attention',body:job.status==='completed'?'Your file is ready in the selected download folder.':'Open Downloads to review the failed download.',icon:brandIcon});notification.on('click',()=>{showApp();window.webContents.send('app:navigate','activity');});notification.show();}catch{}
   }previousStatuses.set(job.id,job.status);}
   for(const id of previousStatuses.keys())if(!state.jobs.some(job=>job.id===id))previousStatuses.delete(id);
   if(workflowTest&&process.env.TURBOSAVE_WORKFLOW_REPORT){
@@ -194,7 +223,7 @@ handle('file:reveal',async id=>{const job=engine.jobs.find(j=>j.id===id&&['compl
 handle('project:link',async name=>{const urls={ytdlp:'https://github.com/yt-dlp/yt-dlp',ffmpeg:'https://ffmpeg.org/',license:'https://www.gnu.org/licenses/gpl-3.0.html'};
   if(!Object.hasOwn(urls,name))throw new Error('Unknown project link.');await shell.openExternal(urls[name]);});
 if(!setupSmoke)window.once('ready-to-show',()=>window.show());
-window.on('close',event=>{if(!quitting&&engine.settings.minimizeToTray&&tray){event.preventDefault();window.hide();return;}if(!quitting&&engine.active&&!smoke){const choice=dialog.showMessageBoxSync(window,{type:'question',title:'A download is still running',message:'Stop downloads and close TurboSave?',detail:'Available download parts will be kept. Resume from Activity next time. A stopped conversion may need to start again.',buttons:['Keep downloading','Stop and close'],defaultId:0,cancelId:0});if(choice===0){event.preventDefault();return;}}});
+window.on('close',event=>{if(!quitting&&engine.settings.minimizeToTray&&tray){event.preventDefault();window.hide();return;}if(!quitting&&engine.active&&!smoke){const choice=dialog.showMessageBoxSync(window,{type:'question',title:'A download is still running',message:'Stop downloads and close TurboSave?',detail:'Available download parts will be kept. Resume from Downloads next time. A stopped conversion may need to start again.',buttons:['Keep downloading','Stop and close'],defaultId:0,cancelId:0});if(choice===0){event.preventDefault();return;}}});
 app.on('window-all-closed',()=>app.quit());
 app.on('before-quit',event=>{if(quitting)return;event.preventDefault();quitting=true;tray?.destroy();tray=null;engine.close().finally(()=>app.quit());});
 await window.loadFile(uiPath);

@@ -27,7 +27,7 @@ export async function startPublicProxy(validateUrl) {
       response.on('close', () => upstream.destroy()); upstream.end();
     } catch { response.writeHead(403); response.end(); }
   });
-  server.maxConnections=32;server.headersTimeout=10_000;server.requestTimeout=30_000;server.keepAliveTimeout=5000;
+  server.maxConnections=64;server.headersTimeout=10_000;server.requestTimeout=30_000;server.keepAliveTimeout=5000;
   server.on('clientError',(_error,socket)=>socket.destroy());
   server.on('connection', socket => { sockets.add(socket);socket.on('error',()=>socket.destroy()); socket.on('close', () => sockets.delete(socket)); });
   server.on('connect', async (request, client, head) => {
@@ -42,7 +42,7 @@ export async function startPublicProxy(validateUrl) {
       const selected = target.addresses[0];
       const upstream = net.connect({ host: selected.address, port: 443, family: selected.family });
       sockets.add(upstream); upstream.on('close', () => sockets.delete(upstream));
-      upstream.setTimeout(20_000, () => upstream.destroy()); client.setTimeout(20_000, () => client.destroy());
+      upstream.setTimeout(90_000, () => upstream.destroy()); client.setTimeout(90_000, () => client.destroy());
       upstream.once('connect', () => { client.write('HTTP/1.1 200 Connection Established\r\n\r\n'); if (head.length) upstream.write(head); client.pipe(upstream); upstream.pipe(client); });
       upstream.on('error', () => client.destroy()); client.on('error', () => upstream.destroy());
       client.on('close', () => upstream.destroy()); upstream.on('close', () => client.destroy());

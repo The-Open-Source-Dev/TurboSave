@@ -2,40 +2,40 @@
   "version": 1,
   "publishers": {
     "yt": {
-      "version": "2026.10.26",
-      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp.exe",
-      "sha256": "f5389d3698ecde4ef06f4e6b1ce0294fe9ac1396228c8990b8d3416d6d177a7d",
-      "source": "https://github.com/yt-dlp/yt-dlp/tree/2026.10.26"
+      "version": "2026.12.06",
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe",
+      "sha256": "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5",
+      "source": "https://github.com/yt-dlp/yt-dlp/tree/2026.12.06"
     },
     "ff": {
-      "version": "9.0.2",
-      "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip",
-      "sha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
-      "source": "https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2"
+      "version": "9.1",
+      "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+      "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+      "source": "https://github.com/GyanD/codexffmpeg/releases/tag/9.1"
     },
     "node": {
-      "version": "v24.22.1",
-      "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1-win-x64.zip",
-      "sha256": "d2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5",
+      "version": "v24.24.0",
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip",
+      "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
       "source": "https://github.com/nodejs/node"
     }
   },
   "engines": {
     "yt-dlp": {
-      "bytes": 23575744,
-      "sha256": "f5389d3698ecde4ef06f4e6b1ce0294fe9ac1396228c8990b8d3416d6d177a7d"
+      "bytes": 23634477,
+      "sha256": "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5"
     },
     "ffmpeg": {
-      "bytes": 105423872,
-      "sha256": "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec"
+      "bytes": 110590976,
+      "sha256": "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07"
     },
     "ffprobe": {
-      "bytes": 105221120,
-      "sha256": "f0d36ecbbdd3bcfac3efa078c96c7271c2e68b3810595552ac3b7f17e9a65c52"
+      "bytes": 110374912,
+      "sha256": "df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08"
     },
     "node": {
-      "bytes": 93915464,
-      "sha256": "d702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5"
+      "bytes": 91081032,
+      "sha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
     }
   }
 }

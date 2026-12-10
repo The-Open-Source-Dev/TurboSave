@@ -2,9 +2,9 @@
 
 Free, open-source video downloads on Windows 10/11 x64. Built with Electron, yt-dlp and FFmpeg.
 
-The latest published Windows beta is **0.8.0-beta.9**, also the current source version. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
+The latest published Windows version is **0.8.0**. This local 0.8.0 source includes follow-up fixes that are pending publication. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
 
-[Download beta.9](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0-beta.9) · [Changelog](CHANGELOG.md) · [Previous release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
+[Download 0.8.0](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0) · [Changelog](CHANGELOG.md) · [Previous release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
 
 ## Build the Windows app
 
@@ -61,7 +61,7 @@ Sizes marked **~** are estimates. Direct source bytes are shown as reported size
 
 Thumbnail previews are fetched in the main process as bounded public HTTPS raster images, with DNS validation on redirects, a 2 MB limit and a six-second deadline. The renderer receives only image data, keeping its network access disabled. Failed previews show a placeholder without blocking format selection. Preview images and descriptions stay in the temporary metadata cache rather than the saved job history.
 
-Activity shows progress, failures, cancellation and completed files. Clear history removes finished records, not downloaded files; drafts, paused and interrupted downloads are kept. Closing during a download asks whether to stop it. Interrupted jobs do not restart automatically; choose **Resume** in Activity to recover available parts.
+Downloads shows progress, failures, cancellation and completed files. Clear history removes finished records, not downloaded files; drafts, paused and interrupted downloads are kept. Closing during a download asks whether to stop it. Interrupted jobs do not restart automatically; choose **Resume** in Downloads to recover available parts.
 
 ## Queue, pause and background controls
 
@@ -91,11 +91,11 @@ Each item can use a different quality or media type. Removing a draft does not d
 
 ## Duplicate warnings
 
-TurboSave recognises known source video IDs, including alternate watch/short/music URLs and tracking links. It remembers completed files separately from Activity, so clearing history does not forget previous downloads. Video, audio and thumbnails are checked separately: saving audio from an existing video is still allowed.
+TurboSave recognises known source video IDs, including alternate watch/short/music URLs and tracking links. It remembers completed files separately from Downloads, so clearing history does not forget previous downloads. Video, audio and thumbnails are checked separately: saving audio from an existing video is still allowed.
 
 For files already in the chosen folder, byte-identical content is matched using SHA-256 regardless of filename. For different encodes or resolutions of a video, TurboSave compares duration and five small, locally decoded frame signatures. This is a conservative **possible match**, not proof that every reupload is identical. Static, heavily edited, cropped, trimmed or watermarked copies may not match. Different videos are not treated as duplicates merely because their filenames match.
 
-Known source matches warn before a new item is added. Content matches with a new/unknown source ID can only be checked after the new file has downloaded into a temporary folder. Activity pauses that job and offers **Keep existing** or **Save another copy**. Nothing overwrites the original. Cancel also preserves the existing file. Other queued downloads wait for the decision. Old draft batches are checked again when they start.
+Known source matches warn before a new item is added. Content matches with a new/unknown source ID can only be checked after the new file has downloaded into a temporary folder. Downloads pauses that job and offers **Keep existing** or **Save another copy**. Nothing overwrites the original. Cancel also preserves the existing file. Other queued downloads wait for the decision. Old draft batches are checked again when they start.
 
 Only the first 200 matching regular media files directly inside the selected destination are checked per job; subfolders and symbolic links are excluded. A larger folder shows a scan-limit note. Cached signatures are reused until a file's size or modification time changes. The local index holds up to 3,000 records and can be reset from Settings without deleting media. Files saved by another app, or renamed before TurboSave indexed them, may need a download/content check before an alternate link is recognised.
 
@@ -140,11 +140,11 @@ The packaged `--duplicate-self-test` mode uses generated, harmless local clips t
 
 ## Privacy and security
 
-Links and the last 100 jobs stay in the local Electron user-data directory, normally `%APPDATA%/turbosave-desktop/state.json`. Playlist selections and outcomes are stored separately in that versioned state. Your selected folder and file paths are saved there. Duplicate checks use a separate `media-library.json` containing up to 3,000 local file records, source identities, hashes and small frame signatures. Clearing Activity keeps that index; Reset duplicate memory in Settings clears the stored index without deleting media. This app contacts the media source and services required by its extractor through a loopback proxy that rejects private/reserved network destinations. Those services can see your public IP, like any direct browser download. Engine metadata checks contact GitHub/Node publishers daily unless disabled. Missing-tool repair downloads executables; normal updates require a click. The app contains no TurboSave provider credentials, telemetry SDK or advertisements.
+Links and the last 100 jobs stay in the local Electron user-data directory, normally `%APPDATA%/turbosave-desktop/state.json`. Playlist selections and outcomes are stored separately in that versioned state. Your selected folder and file paths are saved there. Duplicate checks use a separate `media-library.json` containing up to 3,000 local file records, source identities, hashes and small frame signatures. Clearing download history keeps that index; Reset duplicate memory in Settings clears the stored index without deleting media. This app contacts the media source and services required by its extractor through a loopback proxy that rejects private/reserved network destinations. Those services can see your public IP, like any direct browser download. Engine metadata checks contact GitHub/Node publishers daily unless disabled. Missing-tool repair downloads executables; normal updates require a click. The app contains no TurboSave provider credentials, telemetry SDK or advertisements.
 
 The renderer has sandboxing and context isolation, no Node access or remote scripts, and a strict CSP. IPC is narrow and validates its sender. Subprocesses receive a minimal environment; commands never use a shell. Downloads use a unique staging folder, verify media streams, then copy to a unique output filename without overwriting existing files. Only the job's own temporary folder is cleaned up.
 
-For an MP4 **With sound** download, only the finished MP4 is saved. Separate video/audio streams, partial files and post-processing leftovers stay in that job's staging folder and are removed after success, failure or cancellation. yt-dlp is explicitly told not to keep intermediate streams. Cleanup retries temporary Windows file locks and shows a warning in Activity if the folder still cannot be removed. Existing files, other temporary folders and separately requested MP3/thumbnail outputs are preserved. Choosing Without sound still deliberately saves a silent video.
+For an MP4 **With sound** download, only the finished MP4 is saved. Separate video/audio streams, partial files and post-processing leftovers stay in that job's staging folder and are removed after success, failure or cancellation. yt-dlp is explicitly told not to keep intermediate streams. Cleanup retries temporary Windows file locks and shows a warning in Downloads if the folder still cannot be removed. Existing files, other temporary folders and separately requested MP3/thumbnail outputs are preserved. Choosing Without sound still deliberately saves a silent video.
 
 ## License and redistribution
 
@@ -161,9 +161,9 @@ This is an interface update. It does not change the download engine or promise f
 
 # Version 0.6.0: clearer downloads
 
-Activity shows speed, transferred bytes, elapsed time and time remaining as, for example, **5 min (300 seconds)**. Checking a source uses an indeterminate bar; conversion has its own status rather than a misleading download ETA. Unknown values say so. Video and audio track progress is combined, and status messages cannot hide the live statistics.
+Downloads shows speed, transferred bytes, elapsed time and time remaining as, for example, **5 min (300 seconds)**. Checking a source uses an indeterminate bar; conversion has its own status rather than a misleading download ETA. Unknown values say so. Video and audio track progress is combined, and status messages cannot hide the live statistics.
 
-The Start download action opens Activity. Pause keeps recoverable parts, Resume refreshes the source safely, and Cancel discards the job's own temporary files. Keyboard focus stays on the current control when transfer statistics update. Ctrl+L focuses a link; Ctrl+J opens Activity.
+The Start download action opens Downloads. Pause keeps recoverable parts, Resume refreshes the source safely, and Cancel discards the job's own temporary files. Keyboard focus stays on the current control when transfer statistics update. Ctrl+L focuses a link; Ctrl+J opens Downloads.
 
 Dark, Light and Follow Windows appearances are saved locally. The first-run screen stays short and confirms your folder. Quick guide can be replayed without resetting an existing setup.
 

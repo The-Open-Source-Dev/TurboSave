@@ -24,6 +24,27 @@ const stopped=job=>['cancelled','paused','interrupted'].includes(job.status);
 const downloaderVersionTimeout=60_000;
 export const defaultSettings={speedLimit:0,downloadProfile:'fast',theme:'system',dailyEngineChecks:true,minimizeToTray:false,notifications:false};
 
+const isInstagramPost=url=>['instagram.com','www.instagram.com'].includes(url.hostname)&&/^\/p\/[\w-]+\/?$/.test(url.pathname);
+const isCarouselId=id=>typeof id==='string'&&/^[\w-]{1,128}$/.test(id);
+
+export function inspectMediaInfo(url,info,preferredEntryId){
+  if(isInstagramPost(url)&&info._type==='playlist'&&Array.isArray(info.entries)){
+    for(const [index,entry] of info.entries.entries()){
+      if(!entry||entry._type==='playlist'||entry.is_live||entry.has_drm||!isCarouselId(entry.id)||
+        (preferredEntryId&&entry.id!==preferredEntryId))continue;
+      const formats=formatsFor(entry);
+      if(formats.some(format=>format.kind==='video')){
+        const position=Number.isSafeInteger(entry.playlist_index)&&entry.playlist_index>0?entry.playlist_index:index+1;
+        return {info:entry,formats,carousel:{id:entry.id,position}};
+      }
+    }
+    throw Error(preferredEntryId?'The selected Instagram video is no longer available.':'The Instagram post did not provide a downloadable video.');
+  }
+  if(preferredEntryId)throw Error('The selected Instagram video is no longer available.');
+  if(info._type==='playlist'||info.is_live||info.has_drm)throw Error('Use a single public video or audio post. Live streams and DRM-protected media are not supported.');
+  return {info,formats:formatsFor(info),carousel:null};
+}
+
 export function processEnv() {
   return Object.fromEntries(['SystemRoot','WINDIR','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','HOMEDRIVE','HOMEPATH'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
 }
@@ -87,7 +108,7 @@ export class LocalEngine extends EventEmitter {
     this.changed();
   }
   elapsedMs(job){return Math.max(0,Number(job.elapsedMs)||0)+(this.active?.job.id===job.id&&Number.isFinite(this.active.startedAt)?Math.max(0,(this.active.stoppedAt||Date.now())-this.active.startedAt):0);}
-  snapshot() { return { jobs:this.jobs.filter(j=>!this.committingJobs.has(j.id)).map(({format,sourceKeys,stageName,stageToken,...j})=>({...j,elapsedSeconds:Math.floor(this.elapsedMs(j)/1000),kind:format?.kind,resumable:['paused','interrupted'].includes(j.status)})),playlists:this.playlists.groups.filter(g=>!this.playlists.committingGroups.has(g.id)).map(g=>({...g,entries:g.entries.map(({source,...entry})=>entry)})),youtube:this.youtube?.snapshot()||{connected:false,needsReconnect:false},settings:{...this.settings},maintenance:Boolean(this.maintenance),visualChecking:Boolean(this.visualChecking),toolStatus:this.toolStatus||null,engineUpdates:this.engineUpdates||null,appUpdate:this.appUpdate||null,updateBusy:Boolean(this.maintenance||this.active||this.inspecting||this.visualChecking||this.children.size),engineUpdateWarning:this.engineUpdateWarning||null,downloadsDir:this.downloadsDir,onboardingComplete:this.onboardingComplete,ready:this.ready&&!this.maintenance,initializing:this.initializing,versions:this.versions,activeId:this.active?.job.id||null }; }
+  snapshot() { return { jobs:this.jobs.filter(j=>!this.committingJobs.has(j.id)).map(({format,sourceKeys,stageName,stageToken,carousel,...j})=>({...j,elapsedSeconds:Math.floor(this.elapsedMs(j)/1000),kind:format?.kind,resumable:['paused','interrupted'].includes(j.status)})),playlists:this.playlists.groups.filter(g=>!this.playlists.committingGroups.has(g.id)).map(g=>({...g,entries:g.entries.map(({source,...entry})=>entry)})),youtube:this.youtube?.snapshot()||{connected:false,needsReconnect:false},settings:{...this.settings},maintenance:Boolean(this.maintenance),visualChecking:Boolean(this.visualChecking),toolStatus:this.toolStatus||null,engineUpdates:this.engineUpdates||null,appUpdate:this.appUpdate||null,updateBusy:Boolean(this.maintenance||this.active||this.inspecting||this.visualChecking||this.children.size),engineUpdateWarning:this.engineUpdateWarning||null,downloadsDir:this.downloadsDir,onboardingComplete:this.onboardingComplete,ready:this.ready&&!this.maintenance,initializing:this.initializing,versions:this.versions,activeId:this.active?.job.id||null }; }
   changed() {for(const job of this.jobs)if(job.playlistGroup)this.playlists.sync(job);this.emit('state',this.snapshot()); }
   save() {
     for(const job of this.jobs)if(job.playlistGroup)this.playlists.sync(job);
@@ -148,7 +169,7 @@ export class LocalEngine extends EventEmitter {
     job.status='refreshing';job.message='Checking the source for fresh download links…';this.changed();
     while(this.inspecting&&!stopped(job)&&!this.closing)await new Promise(resolve=>setTimeout(resolve,50));
     if(stopped(job)||this.closing)return;
-    const result=await this.inspect(job.source,{preview:false,onSpawn:child=>{this.active.child=child;if(stopped(job))this.kill(child);}}),media=this.media.get(result.id),old=job.format;
+    const result=await this.inspect(job.source,{preview:false,carouselEntryId:job.carousel?.id,onSpawn:child=>{this.active.child=child;if(stopped(job))this.kill(child);}}),media=this.media.get(result.id),old=job.format;
     let format=old.mode==='playlist'?playlistFormat(media.formats,{kind:old.kind,height:old.targetHeight}):old.kind==='image'&&media.thumbnail?{...old}:media.formats.find(f=>f.selector===old.selector&&f.kind===old.kind&&f.mode===old.mode&&f.extension===old.extension&&f.height===old.height&&f.sound===old.sound);
     format||=media.formats.find(f=>f.kind===old.kind&&f.mode===old.mode&&f.extension===old.extension&&f.height===old.height&&f.sound===old.sound);
     if(!format)throw Error('The selected quality is no longer available. Fetch again and choose another format.');
@@ -156,10 +177,13 @@ export class LocalEngine extends EventEmitter {
     if(format.selector!==old.selector||job.restartProcessing){await cleanStage(job);job.progress=0;job.message='The source or processing state changed. Starting this quality again.';}
     if(stopped(job)||this.closing)return;
     if(job.clip){clipRange(job.clip,media.duration);clipSelector(format);}
-    job.format={...format};job.estimatedBytes=job.clip?null:format.filesize||null;job.sourceKeys=clipKeys(media.keys,job.clip);job.needsRefresh=false;job.restartProcessing=false;job.status='downloading';job.message=null;
+    job.format={...format};job.carousel=media.carousel||null;job.estimatedBytes=job.clip?null:format.filesize||null;job.sourceKeys=clipKeys(media.keys,job.clip);job.needsRefresh=false;job.restartProcessing=false;job.status='downloading';job.message=null;
     if(job.playlistGroup){job.title=media.title;job.formatLabel=[format.quality,format.extension.toUpperCase(),format.kind==='video'?'With sound':null].filter(Boolean).join(' · ');}
   }
-  baseArgs() { return ['--ignore-config','--no-plugin-dirs','--no-cache-dir','--no-playlist','--no-warnings','--no-progress',
+  baseArgs(carousel) {
+    if(carousel&&(!isCarouselId(carousel.id)||!Number.isSafeInteger(carousel.position)||carousel.position<1))throw Error('Invalid Instagram carousel selection.');
+    const selection=carousel?['--yes-playlist','--playlist-items',String(carousel.position),'--match-filters',`id = '${carousel.id}'`]:['--no-playlist'];
+    return ['--ignore-config','--no-plugin-dirs','--no-cache-dir',...selection,'--no-warnings','--no-progress',
     '--socket-timeout','25','--retries','2','--fragment-retries','2','--proxy',this.proxy.origin,
     '--downloader','native','--hls-prefer-native','--ffmpeg-location',path.dirname(this.tool('ffmpeg')),'--js-runtimes',`node:${this.tool('node')}`]; }
   async run(binary,args,options={}) {
@@ -197,7 +221,7 @@ export class LocalEngine extends EventEmitter {
     if(process.platform==='win32')execFile(windowsSystemTool('taskkill'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,cwd:path.dirname(windowsSystemTool('taskkill')),env:processEnv()},()=>{});
     else child.kill('SIGKILL');
   }
-  async inspect(value,{preview=true,onSpawn,directory=this.downloadsDir}={}) {
+  async inspect(value,{preview=true,onSpawn,directory=this.downloadsDir,carouselEntryId}={}) {
     if(this.closing)throw new Error('TurboSave is closing.');
     if(this.maintenance)throw Error('Wait for the engine update to finish.');
     if(!this.ready)throw new Error('Bundled engines are missing. Run npm run tools:prepare before starting the source build.');
@@ -205,9 +229,11 @@ export class LocalEngine extends EventEmitter {
     this.inspecting=true;
     try {
       const {url}=await publicTarget(value);
-      const raw=await this.run(this.tool('yt-dlp'),[...this.baseArgs(),'--dump-single-json','--skip-download','--',url.toString()],{timeout:75_000,onSpawn});
-      const info=JSON.parse(raw);if(info._type==='playlist'||info.is_live||info.has_drm)throw new Error('Use a single public video or audio post. Live streams and DRM-protected media are not supported.');
-      const formats=formatsFor(info); if(!formats.length)throw new Error('The source did not provide a downloadable video or audio format.');
+      const args=this.baseArgs();
+      if(isInstagramPost(url))args.push('--yes-playlist');
+      const raw=await this.run(this.tool('yt-dlp'),[...args,'--dump-single-json','--skip-download','--',url.toString()],{timeout:75_000,onSpawn});
+      const {info,formats,carousel}=inspectMediaInfo(url,JSON.parse(raw),carouselEntryId);
+      if(!formats.length)throw new Error('The source did not provide a downloadable video or audio format.');
       const id=randomUUID();
       const candidates=thumbnailCandidates(info),thumbnailUrl=candidates[0];
       const started=Date.now();let image=null,previewCandidate=-1;
@@ -215,10 +241,10 @@ export class LocalEngine extends EventEmitter {
       const item={id,source:url.toString(),title:String(info.title||'Public media').replace(/[\x00-\x1f]/g,'').slice(0,220),
         platform:String(info.extractor_key||info.extractor||url.hostname).slice(0,60),duration:Number.isFinite(Number(info.duration))&&Number(info.duration)>0?Number(info.duration):null,...videoDetails(info),formats,thumbnail:Boolean(thumbnailUrl),preview:image?.dataUrl||null,thumbnailFilesize:image?.mime==='image/jpeg'?image.bytes:null,keys:sourceKeys(info,url.toString()),created:Date.now()};
       this.media.set(id,item);
-      item.thumbnailCandidates=candidates;item.previewCandidate=previewCandidate;
+      item.carousel=carousel;item.thumbnailCandidates=candidates;item.previewCandidate=previewCandidate;
       for(const [key,m] of this.media)if(Date.now()-m.created>30*60_000)this.media.delete(key);
       while(this.media.size>30)this.media.delete(this.media.keys().next().value);
-      const {keys,thumbnailCandidates:privateCandidates,previewCandidate:privateIndex,...publicItem}=item;
+      const {keys,thumbnailCandidates:privateCandidates,previewCandidate:privateIndex,carousel:privateCarousel,...publicItem}=item;
       return {...publicItem,duplicates:await this.library.known(keys,directory),formats:formats.map(({selector,...f})=>f)};
     } finally {this.inspecting=false;}
   }
@@ -237,7 +263,7 @@ export class LocalEngine extends EventEmitter {
       const stage=await createStage(probe),frames=[];
       for(const [index,part] of [.1,.3,.5,.7,.9].entries()){
         const center=Math.max(1,Math.min(media.duration-1,media.duration*part)),start=Math.max(0,center-1),end=Math.min(media.duration,start+2.5),output=path.join(stage,`sample-${index}.%(ext)s`);
-        await this.run(this.tool('yt-dlp'),[...this.baseArgs(),'--no-continue','--no-part','--download-sections',`*${start}-${end}`,'--format',format.selector,'--output',output,'--',media.source],{timeout:90_000});
+        await this.run(this.tool('yt-dlp'),[...this.baseArgs(media.carousel),'--no-continue','--no-part','--download-sections',`*${start}-${end}`,'--format',format.selector,'--output',output,'--',media.source],{timeout:90_000});
         const file=(await readdir(stage)).map(name=>path.join(stage,name)).find(name=>path.basename(name)!=='.owner.json'&&allowedExtensions.includes(path.extname(name).slice(1).toLowerCase()));
         if(!file)throw Error('The source did not provide a usable short sample.');
         const bytes=await this.run(this.tool('ffmpeg'),['-v','error','-protocol_whitelist','file,pipe','-ss','0.5','-i',file,'-an','-sn','-frames:v','1','-vf','scale=9:8:flags=area,format=gray','-f','rawvideo','pipe:1'],{timeout:25_000,asBuffer:true});
@@ -270,7 +296,7 @@ export class LocalEngine extends EventEmitter {
     try{
       const stage=await createStage(probe);
       const input=path.join(stage,`sample.${format.extension}`);
-      await this.run(this.tool('yt-dlp'),[...this.baseArgs(),...sectionArgs(sample),'--no-part','--format',selector,
+      await this.run(this.tool('yt-dlp'),[...this.baseArgs(media.carousel),...sectionArgs(sample),'--no-part','--format',selector,
         '--merge-output-format',format.extension,'--output',path.join(stage,'sample.%(ext)s'),'--',media.source],{timeout:75_000});
       const preview=path.join(stage,'preview.mp4');
       await this.run(this.tool('ffmpeg'),['-v','error','-protocol_whitelist','file,pipe','-i',input,'-map','0:v:0','-map','0:a:0?',
@@ -307,7 +333,7 @@ export class LocalEngine extends EventEmitter {
     if(this.jobs.filter(j=>unfinished(j.status)).length>=20)throw new Error('Your batch and queue can hold 20 items. Remove an item or wait for a download to finish.');
     if(this.jobs.some(j=>(j.sourceKeys?.some(key=>keys.includes(key))||(!clip&&!j.clip&&j.source===media.source))&&j.format?.selector===format.selector&&j.format?.kind===format.kind&&j.format?.extension===format.extension&&unfinished(j.status)))throw new Error('That format is already in your batch or queue.');
     const soundLabel=format.kind==='video'?{with:'With sound',without:'Without sound',unknown:'Sound not specified'}[format.sound]:null;
-    const job={id:randomUUID(),source:media.source,title:media.title,platform:media.platform,format:{...format},formatLabel:[format.quality,format.extension.toUpperCase(),soundLabel].filter(Boolean).join(' · '),
+    const job={id:randomUUID(),source:media.source,title:media.title,platform:media.platform,...(media.carousel?{carousel:media.carousel}:{}),format:{...format},formatLabel:[format.quality,format.extension.toUpperCase(),soundLabel].filter(Boolean).join(' · '),
       ...(clip?{clip,sourceDuration:media.duration}:{}),queueOrder:this.nextOrder(),estimatedBytes:clip?null:format.filesize||null,sizeEstimate:Boolean(clip)||format.sizeEstimate!==false,duration:clip?(clip.endMs-clip.startMs)/1000:media.duration||null,directory,sourceKeys:keys,allowDuplicate:allowDuplicate===true,status,progress:0,speed:null,eta:null,elapsedMs:0,downloadedBytes:0,totalBytes:null,createdAt:Date.now(),error:null,filePath:null};
     const previousJobs=this.jobs.slice();this.jobs.unshift(job);
     const live=this.jobs.filter(j=>unfinished(j.status));
@@ -398,7 +424,7 @@ export class LocalEngine extends EventEmitter {
       stage=await ownedStage(job)||await createStage(job);await this.save();if(stopped(job))return;
       const transfer=createTransfer(job);
       job.message=job.clip?(job.clip.mode==='accurate'?'Downloading and re-encoding the selected range…':'Downloading the selected range…'):null;job.downloadedBytes=0;job.totalBytes=null;this.changed();
-      const args=[...this.baseArgs(),...transferArgs(this.settings),'--newline','--progress','--progress-template','download:TS_PROGRESS:%(progress)j',
+      const args=[...this.baseArgs(job.carousel),...transferArgs(this.settings),'--newline','--progress','--progress-template','download:TS_PROGRESS:%(progress)j',
         '--max-filesize','10G','--continue','--part','--windows-filenames','--output',path.join(stage,'media.%(ext)s'),'--no-write-info-json','--no-keep-video','--postprocessor-args','ffmpeg:-threads 2'];
       if(job.format.mode==='thumbnail')args.push('--skip-download','--write-thumbnail','--convert-thumbnails','jpg');
       else {

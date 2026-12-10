@@ -98,7 +98,8 @@ export function safeError(stderr, fallback = 'The source could not be downloaded
     return 'Instagram did not provide downloadable media for this link. Open it in your browser to check whether the post is still available.';
   }
   if (/video unavailable|this video is not available|video has been removed|private video|video has been deleted/i.test(stderr)) return 'The source reports that this video is unavailable, private or removed. Open the video in your browser to check access.';
-  if (/sign in|cookies|login|bot|403|429/i.test(stderr)) return 'The source requires sign-in or verification, or is restricting access. TurboSave cannot bypass that restriction.';
+  if (/\b403\b|signature extraction failed|\bnsig extraction failed|extractor (?:error|failed)|unable to extract/i.test(stderr)) return 'The source could not be accessed or parsed. Update yt-dlp in Settings → Updates and try again.';
+  if (/sign in|cookies|login|bot|429/i.test(stderr)) return 'The source requires sign-in or verification, or is restricting access. TurboSave cannot bypass that restriction.';
   if (/unsupported url/i.test(stderr)) return 'This link is not supported by the bundled yt-dlp version.';
   if (/no space|disk full|not enough space/i.test(stderr)) return 'The destination drive does not have enough free space.';
   if (/requested format.*not available/i.test(stderr)) return 'That format is no longer available. Fetch the link again for fresh options.';
