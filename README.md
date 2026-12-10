@@ -4,19 +4,19 @@
 
 **Save videos and audio for offline playback.** Paste a link, pick a format and quality, and save the file on your device. TurboSave is free and open source. No TurboSave account required.
 
-**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0/TurboSave-Desktop-0.8.0-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.0/TurboSave-Desktop-0.8.0-portable.exe) · [Android APKs](https://github.com/The-Open-Source-Dev/TurboSave/releases)
+**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.1/TurboSave-Desktop-0.8.1-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.1/TurboSave-Desktop-0.8.1-portable.exe) · [Android APKs](https://github.com/The-Open-Source-Dev/TurboSave/releases)
 
 ## Get TurboSave
 
 | Platform | Published version | What’s available |
 | --- | --- | --- |
-| **Windows 10/11 x64** | `0.8.0` | [Installer, portable app, matching source and signed checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0) |
+| **Windows 10/11 x64** | `0.8.1` | [Installer, portable app, matching source and signed checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.1) |
 | **Android Open** | `1.5.7+17` | [Open APK, source, and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases) · [Build instructions](android/README.md) |
 | **Android Restricted** | `1.5.6+16` | [Restricted APK](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.6) |
 
 The Windows executables are unsigned. First-time setup needs internet to download and verify the required tools. The Android APKs are signed for this public release. An older APK signed with a different key requires a fresh install.
 
-Current source versions are Windows `0.8.0` and Android `1.5.7+17`. The release links above point to published binaries. This source tree can include later local fixes.
+Current source versions are Windows `0.8.1` and Android `1.5.7+17`.
 
 ## What you can do
 

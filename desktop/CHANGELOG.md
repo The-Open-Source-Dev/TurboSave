@@ -1,14 +1,15 @@
 # Changes
 
-## 0.8.0
+## 0.8.1
 
-- Update all download engines with one button. Installed copies can download a verified app update and reopen after Windows Setup finishes.
-
-### Local follow-up fixes
-
+- Create the TurboSave Desktop shortcut in the Windows Start menu during interactive and silent installations.
 - Give development and packaged builds separate Windows taskbar identities. Use a multi-size Windows icon and the executable icon for taskbar relaunches.
 - Pin yt-dlp 2026.12.06, FFmpeg 9.1, and Node.js 24.24.0. Select the first downloadable video in an Instagram post carousel.
 - Give HTTP 403 and extraction failures a clearer message, and allow more concurrent proxy connections with longer CONNECT idle timeouts.
+
+## 0.8.0
+
+- Update all download engines with one button. Installed copies can download a verified app update and reopen after Windows Setup finishes.
 
 ## 0.8.0-beta.9
 

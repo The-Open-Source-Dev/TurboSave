@@ -2,9 +2,9 @@
 
 Free, open-source video downloads on Windows 10/11 x64. Built with Electron, yt-dlp and FFmpeg.
 
-The latest published Windows version is **0.8.0**. This local 0.8.0 source includes follow-up fixes that are pending publication. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
+TurboSave Desktop **0.8.1** fixes Windows Start menu shortcuts and taskbar branding. Downloads queued during Quick duplicate check now start as soon as the check finishes. Video Clipper saves selected sections of supported media. First launch needs internet to fetch missing tools. TurboSave verifies those tools before use. See [dependency sources](DEPENDENCY_SOURCES.md).
 
-[Download 0.8.0](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.0) · [Changelog](CHANGELOG.md) · [Previous release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
+[Download 0.8.1](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.1) · [Changelog](CHANGELOG.md) · [Previous release audit](RELEASE_AUDIT-0.8.0-beta.8.md) · [Report a bug](https://github.com/The-Open-Source-Dev/TurboSave/issues) · [Security reporting](../SECURITY.md)
 
 ## Build the Windows app
 

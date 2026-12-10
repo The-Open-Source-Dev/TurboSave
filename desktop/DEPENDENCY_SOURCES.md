@@ -1,8 +1,8 @@
 # Dependency source and redistribution review
 
-## Windows 0.8.0
+## Windows 0.8.1
 
-The local 0.8.0 follow-up pins yt-dlp 2026.12.06, Gyan FFmpeg and FFprobe 9.1, and Node.js 24.24.0 LTS. See the engine lockfile for publisher URLs and checksums.
+TurboSave Desktop 0.8.1 pins yt-dlp 2026.12.06, Gyan FFmpeg and FFprobe 9.1, and Node.js 24.24.0 LTS. See the engine lockfile for publisher URLs and checksums.
 
 This installer includes TurboSave and the Electron runtime with its upstream license files. It excludes the standalone yt-dlp, FFmpeg, FFprobe and Node.js executables. TurboSave retrieves these tools directly from their publishers using URLs and SHA-256 values recorded in `engines.lock.json` and the packaged manifest. Publish the exact matching TurboSave source and build instructions with the installer. Keep Electron and Chromium notices alongside the binary in the package.
 
