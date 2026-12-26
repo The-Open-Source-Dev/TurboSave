@@ -19,7 +19,7 @@ export async function engineDirectory(stateDir,name,create=false){
 }
 
 export class ToolStore{
-  constructor(engine){this.engine=engine;this.records={};}
+  constructor(engine){this.engine=engine;this.records={};this.protectedRecords={};}
   async restore(){
     const e=this.engine;let saved,base;
     try{base=await engineDirectory(e.stateDir,'managed-tools');}
@@ -29,23 +29,27 @@ export class ToolStore{
     if(!saved||typeof saved!=='object'||Array.isArray(saved)){e.engineUpdateWarning='The saved tool records could not be read.';return;}
     for(const kind of Object.keys(names))try{
       const record=saved[kind];if(!record||record.enabled===false)continue;
-      if(typeof record.folder!=='string'||!/^\w[\w.+-]{0,125}$/.test(record.folder)||!Array.isArray(record.files))throw Error();
+      if(typeof record.folder!=='string'||!/^\w[\w.+-]{0,125}$/.test(record.folder))throw Error();
+      // Keep the saved selection through failed verification, without activating it.
+      this.protectedRecords[kind]=record;
+      if(!Array.isArray(record.files))throw Error();
       const dir=path.join(base,record.folder),dirInfo=await lstat(dir);if(!dirInfo.isDirectory()||dirInfo.isSymbolicLink())throw Error();
       for(const name of names[kind]){
         const expected=record.files.find(f=>f.name===name),file=path.join(dir,name+'.exe'),info=await lstat(file);
         if(!expected||!info.isFile()||info.isSymbolicLink()||info.size>200_000_000||!/^[a-f0-9]{64}$/.test(expected.sha256))throw Error();
         e.verifier.register(file,expected.sha256);await e.verifier.verify(file);
       }
-      this.records[kind]=record;for(const name of names[kind])e.toolOverrides[name]=path.join(dir,name+'.exe');
+      this.records[kind]=record;delete this.protectedRecords[kind];for(const name of names[kind])e.toolOverrides[name]=path.join(dir,name+'.exe');
     }catch{e.engineUpdateWarning='A saved tool failed verification.';}
     await this.prune();
   }
   async prune(){
-    const keep=new Set(Object.values(this.records).filter(record=>record.enabled!==false).map(record=>record.folder));
+    const keep=new Set([...Object.values(this.records),...Object.values(this.protectedRecords)].filter(record=>record.enabled!==false).map(record=>record.folder));
+    const activeFolders=new Set(Object.values(this.engine.toolOverrides).map(file=>path.dirname(file)));
     try{
       const directory=await engineDirectory(this.engine.stateDir,'managed-tools');
       for(const entry of await readdir(directory,{withFileTypes:true})){
-        if(entry.isDirectory()&&managedName.test(entry.name)&&!keep.has(entry.name)){
+        if(entry.isDirectory()&&managedName.test(entry.name)&&!keep.has(entry.name)&&!activeFolders.has(path.join(directory,entry.name))){
           await rm(path.join(directory,entry.name),{recursive:true,force:true}).catch(()=>{});
         }
       }
@@ -70,6 +74,7 @@ export class ToolStore{
       }
       const record={enabled:true,folder,version,files};
       const previous=this.records[kind];this.records[kind]=record;try{await this.save();}catch(error){if(previous)this.records[kind]=previous;else delete this.records[kind];throw error;}
+      delete this.protectedRecords[kind];
       for(const file of files){e.toolOverrides[file.name]=path.join(dir,file.name+'.exe');e.versions[file.name]=file.version;}
       installed=true;
     }finally{
@@ -79,10 +84,12 @@ export class ToolStore{
     }
     await this.prune();
   }
-  async save(){const file=path.join(this.engine.stateDir,'tools-state.json');await writeFile(file+'.tmp',JSON.stringify(this.records),{mode:0o600});await rename(file+'.tmp',file);}
+  async save(records=this.records){const file=path.join(this.engine.stateDir,'tools-state.json');await writeFile(file+'.tmp',JSON.stringify({...this.protectedRecords,...records}),{mode:0o600});await rename(file+'.tmp',file);}
   async rollback(kind){
     if(!names[kind])throw Error('Unknown engine.');const e=this.engine;const versions={};
     for(const name of names[kind])versions[name]=(await e.run(path.join(e.toolsDir,'bin',name+'.exe'),[kind==='node'?'--version':'-version'],{timeout:20_000})).trim().split(/\r?\n/)[0].slice(0,120);
-    this.records[kind]={enabled:false};await this.save();for(const name of names[kind]){delete e.toolOverrides[name];e.versions[name]=versions[name];}
+    const record={enabled:false};await this.save({...this.records,[kind]:record});
+    this.records[kind]=record;delete this.protectedRecords[kind];
+    for(const name of names[kind]){delete e.toolOverrides[name];e.versions[name]=versions[name];}
   }
 }

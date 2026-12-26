@@ -336,6 +336,11 @@ function renderJobs(){
   for(const job of jobs){const card=document.createElement('article');card.className='job-card';card.dataset.jobId=job.id;card.dataset.status=job.status;
     const heading=document.createElement('div');heading.className='job-heading';const copy=document.createElement('div');const title=document.createElement('h2');title.textContent=job.title;const meta=document.createElement('span');meta.className='job-meta';meta.textContent=`${job.formatLabel} · ${new Date(job.completedAt||job.createdAt).toLocaleString()}`;copy.append(title,meta);
     if(job.clip)copy.append(element('p','job-meta',`Clip · ${clipTimestamp(job.clip.startMs)}–${clipTimestamp(job.clip.endMs)} · ${clipTimestamp(job.clip.endMs-job.clip.startMs)} selected · ${job.clip.mode==='accurate'?'Accurate Trim':'Fast Trim'} · ${job.platform||''}${job.outputBytes?' · '+sizes(job.outputBytes):''}`));
+    if(job.status==='completed'&&job.savedDimensions){
+      const {width,height,rotation}=job.savedDimensions;
+      copy.append(element('p','job-meta',`Saved ${width}×${height}${rotation?` (${rotation}° rotation)`:''}`));
+      if(job.dimensionWarning)copy.append(element('p','job-meta',job.dimensionWarning));
+    }
     const tag=document.createElement('span');tag.className=`tag ${job.status}`;tag.textContent=job.status==='duplicate'?'Needs a choice':job.status==='skipped'?'Kept existing':job.status;heading.append(copy,tag);card.append(heading);
     if(['queued','refreshing','downloading','processing','paused','interrupted'].includes(job.status)){const line=document.createElement('div');line.className='progress-label';const phase=document.createElement('strong');phase.textContent={queued:'Waiting to start',refreshing:'Checking source…',downloading:'Downloading',processing:'Finishing your file…',paused:'Paused',interrupted:'Ready to resume'}[job.status];const percent=document.createElement('span');percent.textContent=['downloading','paused','interrupted'].includes(job.status)?`${Math.round(job.progress||0)}%`:job.status==='processing'?'Almost ready':'';line.append(phase,percent);card.append(line);const progress=document.createElement('progress');progress.max=100;if(!['refreshing','processing','queued'].includes(job.status))progress.value=job.progress||0;progress.setAttribute('aria-label',`${job.title} download progress`);card.append(progress);}
     const metrics=document.createElement('dl');metrics.className='transfer-stats';
@@ -507,7 +512,7 @@ function update(value){const wasSettingUp=state&&(state.initializing||state.main
   $('#setup-status').textContent=state.toolStatus||state.bootError||state.engineUpdateWarning||'Download tools need attention. Choose Retry setup.';
   $('#setup-retry').hidden=!!(state.initializing||state.maintenance||state.bootError);
   setupPanel.hidden=!settingUp;
-  if(state.initializing)message('');else if(state.maintenance)message(state.toolStatus||'Updating download tools…');else if(!state.ready)message(state.bootError||state.engineUpdateWarning||'Open Settings to retry setup.',true);else if(wasSettingUp)message('');
+  if(state.initializing)message('');else if(state.maintenance)message(state.toolStatus||'Updating download tools…');else if(state.recoveryWarning)message(state.recoveryWarning,true);else if(!state.ready)message(state.bootError||state.engineUpdateWarning||'Open Settings to retry setup.',true);else if(wasSettingUp)message('');
   renderJobs();renderDrafts();renderWelcome();renderPlaylistGroups();renderUpdates();renderAccounts();playlistSelection();syncClipper();$('#playlist-folder').textContent=playlistState.directory||state.downloadsDir||'';$('#playlist-fetch').disabled=playlistState.busy||!state.ready||!state.onboardingComplete;
 }
 window.turbo.subscribe(update);window.turbo.state().then(update).catch(error=>message(error.message,true));

@@ -5,7 +5,8 @@ import { randomUUID,createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, readdir, stat, lstat,statfs, copyFile, link, rm, mkdtemp, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
-import { publicTarget, isInstagramPost, formatsFor, videoDetails, filename, safeError, allowedExtensions } from './media.mjs';
+import { publicTarget, isInstagramPost, isAmbiguousGenericFormat, formatsFor, videoDetails, filename, safeError, allowedExtensions } from './media.mjs';
+import {verifyMediaIdentity} from './media-identity.mjs';
 import {loadThumbnail,thumbnailCandidates} from './thumbnail.mjs';
 import {PlaylistManager,playlistFormat} from './playlists.mjs';
 import {ToolStore,engineDirectory} from './tool-store.mjs';
@@ -17,6 +18,7 @@ import {clipKeys,clipRange,clipSelector,sectionArgs,verifyClipDuration} from './
 import {ToolVerifier,engineNames} from './tool-verifier.mjs';
 import {windowsSystemTool,isSystemTool} from './system-tools.mjs';
 import {youtubeSource,instagramSource,sessionRequired} from './youtube-session.mjs';
+import {readRecoverableJson} from './recoverable-json.mjs';
 import engineManifest from '../build-resources/engines-manifest.json' with {type:'json'};
 const unfinished = status => ['draft','queued','refreshing','downloading','processing','duplicate','paused','interrupted'].includes(status);
 const stopped=job=>['cancelled','paused','interrupted'].includes(job.status);
@@ -57,8 +59,10 @@ export class LocalEngine extends EventEmitter {
     this.jobs=[];this.committingJobs=new Set();this.settings={...defaultSettings};this.onboardingComplete=false;this.ready=false;this.initializing=true; this.media=new Map(); this.children=new Set();this.active=null; this.inspecting=false;this.visualChecking=false; this.closing=false; this.lastWrite=Promise.resolve();
     this.library=new DuplicateLibrary({stateDir,tool:name=>this.tool(name),run:(...args)=>this.run(...args),runBytes:(file,args,options)=>this.run(file,args,{...options,asBuffer:true})});
     this.loadThumbnail=loadThumbnail;
+    this.verifyMediaIdentity=verifyMediaIdentity;
     this.playlists=new PlaylistManager(this);this.toolOverrides={};this.toolStore=new ToolStore(this);
     this.verifier=new ToolVerifier();
+    this.pendingStageCleanup=new Map();
     for(const name of engineNames){const record=engineManifest.engines[name];if(!record)throw Error('The trusted engine manifest is incomplete.');this.verifier.register(path.join(toolsDir,'bin',name+'.exe'),record.sha256,{size:record.bytes});}
   }
   tool(name) { return name==='yt-dlp'&&this.ytOverride?this.ytOverride:this.toolOverrides[name]||path.join(this.toolsDir,'bin',`${name}.exe`); }
@@ -75,11 +79,25 @@ export class LocalEngine extends EventEmitter {
     }catch{/* Cleanup is best effort. */}
   }
   async loadDownloader(){
-    try{const saved=JSON.parse(await readFile(path.join(this.stateDir,'engine-update.json'),'utf8'));if(saved.enabled===false)return;if(!/^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?$/.test(saved.version)||!/^[a-f0-9]{64}$/.test(saved.sha256))throw Error();
-      const file=path.join(await engineDirectory(this.stateDir,'engine-updates'),`yt-dlp-${saved.version}.exe`),details=await lstat(file);if(!details.isFile()||details.isSymbolicLink()||details.size>80_000_000)throw Error();
-      this.verifier.register(file,saved.sha256);await this.verifier.verify(file);this.ytOverride=file;
-    }catch(error){if(error.code!=='ENOENT')this.engineUpdateWarning='The saved downloader could not be verified.';}
-    finally{await this.pruneDownloaders();}
+    let saved;
+    try{saved=JSON.parse(await readFile(path.join(this.stateDir,'engine-update.json'),'utf8'));}
+    catch(error){
+      if(error.code==='ENOENT')await this.pruneDownloaders();
+      else this.engineUpdateWarning='The saved downloader selection could not be read.';
+      return;
+    }
+    try{
+      if(saved.enabled!==false){
+        if(!/^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?$/.test(saved.version)||!/^[a-f0-9]{64}$/.test(saved.sha256))throw Error();
+        const file=path.join(await engineDirectory(this.stateDir,'engine-updates'),`yt-dlp-${saved.version}.exe`),details=await lstat(file);
+        if(!details.isFile()||details.isSymbolicLink()||details.size>80_000_000)throw Error();
+        this.verifier.register(file,saved.sha256);await this.verifier.verify(file);this.ytOverride=file;
+      }else this.ytOverride=null;
+    }catch{
+      this.engineUpdateWarning='The saved downloader could not be verified. Its files were kept for retry.';
+      return;
+    }
+    await this.pruneDownloaders();
   }
   async installDownloader(bytes,version,sha256){
     if(!/^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?$/.test(version)||createHash('sha256').update(bytes).digest('hex')!==sha256)throw Error('Invalid engine update.');
@@ -99,7 +117,8 @@ export class LocalEngine extends EventEmitter {
   }
   async init() {
     await mkdir(this.stateDir,{recursive:true}); await mkdir(this.downloadsDir,{recursive:true});
-    let saved; try { saved=JSON.parse(await readFile(path.join(this.stateDir,'state.json'),'utf8')); } catch {}
+    const {value:saved,warning}=await readRecoverableJson(path.join(this.stateDir,'state.json'),data=>[1,2].includes(data?.version)&&Array.isArray(data.jobs));
+    this.stateRecoveryWarning=warning;
     if([1,2].includes(saved?.version) && Array.isArray(saved.jobs))this.jobs=saved.jobs.slice(0,120).filter(j=>j && typeof j.id==='string' && typeof j.source==='string')
       .map((j,index)=>({...j,queueOrder:Number.isFinite(j.queueOrder)?j.queueOrder:saved.jobs.length-index,status:['draft','paused','completed','skipped','failed','cancelled'].includes(j.status)?j.status:'interrupted',progress:j.status==='completed'?100:j.progress||0,restartProcessing:j.restartProcessing||j.status==='processing',
         error:['draft','paused','completed','skipped','failed','cancelled'].includes(j.status)?j.error:'The app closed before this finished. Resume to check the source and recover available parts.'}));
@@ -109,6 +128,12 @@ export class LocalEngine extends EventEmitter {
     this.playlists.restore(saved?.playlists);
     this.changed();
     await this.library.load();
+    const priorCleanup=Array.isArray(saved?.pendingStageCleanup)?saved.pendingStageCleanup:[];
+    for(const entry of priorCleanup){
+      if(!entry||typeof entry.id!=='string'||typeof entry.directory!=='string'||!path.isAbsolute(entry.directory)||typeof entry.stageName!=='string'||typeof entry.stageToken!=='string')continue;
+      if(this.jobs.some(job=>job.id===entry.id&&job.stageToken===entry.stageToken&&['paused','interrupted'].includes(job.status)))continue;
+      try{await cleanStage(entry);}catch{this.rememberStage(entry);}
+    }
     for(const job of this.jobs)if(job.stageName&&!['paused','interrupted'].includes(job.status))try{await cleanStage(job);delete job.cleanupWarning;}catch{job.cleanupWarning='A previous working folder is still in use. Close programs using it and try again.';}
     await this.loadDownloader();
     await this.toolStore.restore();
@@ -125,11 +150,12 @@ export class LocalEngine extends EventEmitter {
     this.changed();
   }
   elapsedMs(job){return Math.max(0,Number(job.elapsedMs)||0)+(this.active?.job.id===job.id&&Number.isFinite(this.active.startedAt)?Math.max(0,(this.active.stoppedAt||Date.now())-this.active.startedAt):0);}
-  snapshot() { return { jobs:this.jobs.filter(j=>!this.committingJobs.has(j.id)).map(({format,sourceKeys,stageName,stageToken,carousel,...j})=>({...j,elapsedSeconds:Math.floor(this.elapsedMs(j)/1000),kind:format?.kind,resumable:['paused','interrupted'].includes(j.status)})),playlists:this.playlists.groups.filter(g=>!this.playlists.committingGroups.has(g.id)).map(g=>({...g,entries:g.entries.map(({source,...entry})=>entry)})),youtube:this.youtube?.snapshot()||{connected:false,needsReconnect:false},instagram:this.instagram?.snapshot()||{connected:false,needsReconnect:false},settings:{...this.settings},maintenance:Boolean(this.maintenance),visualChecking:Boolean(this.visualChecking),toolStatus:this.toolStatus||null,engineUpdates:this.engineUpdates||null,appUpdate:this.appUpdate||null,updateBusy:Boolean(this.maintenance||this.active||this.inspecting||this.visualChecking||this.children.size),engineUpdateWarning:this.engineUpdateWarning||null,downloadsDir:this.downloadsDir,onboardingComplete:this.onboardingComplete,ready:this.ready&&!this.maintenance,initializing:this.initializing,versions:this.versions,activeId:this.active?.job.id||null }; }
+  snapshot() { return { jobs:this.jobs.filter(j=>!this.committingJobs.has(j.id)).map(({format,sourceKeys,stageName,stageToken,carousel,...j})=>({...j,elapsedSeconds:Math.floor(this.elapsedMs(j)/1000),kind:format?.kind,resumable:['paused','interrupted'].includes(j.status)})),playlists:this.playlists.groups.filter(g=>!this.playlists.committingGroups.has(g.id)).map(g=>({...g,entries:g.entries.map(({source,...entry})=>entry)})),youtube:this.youtube?.snapshot()||{connected:false,needsReconnect:false},instagram:this.instagram?.snapshot()||{connected:false,needsReconnect:false},settings:{...this.settings},maintenance:Boolean(this.maintenance),visualChecking:Boolean(this.visualChecking),toolStatus:this.toolStatus||null,engineUpdates:this.engineUpdates||null,appUpdate:this.appUpdate||null,updateBusy:Boolean(this.maintenance||this.active||this.inspecting||this.visualChecking||this.children.size),engineUpdateWarning:this.engineUpdateWarning||null,recoveryWarning:this.stateRecoveryWarning||this.library.recoveryWarning||null,downloadsDir:this.downloadsDir,onboardingComplete:this.onboardingComplete,ready:this.ready&&!this.maintenance,initializing:this.initializing,versions:this.versions,activeId:this.active?.job.id||null }; }
   changed() {for(const job of this.jobs)if(job.playlistGroup)this.playlists.sync(job);this.emit('state',this.snapshot()); }
   save() {
+    if(this.stateRecoveryWarning)return Promise.reject(Error(this.stateRecoveryWarning));
     for(const job of this.jobs)if(job.playlistGroup)this.playlists.sync(job);
-    const text=JSON.stringify({version:2,downloadsDir:this.downloadsDir,onboardingComplete:this.onboardingComplete,settings:this.settings,jobs:this.jobs,playlists:this.playlists.groups},null,2);
+    const text=JSON.stringify({version:2,downloadsDir:this.downloadsDir,onboardingComplete:this.onboardingComplete,settings:this.settings,jobs:this.jobs,playlists:this.playlists.groups,pendingStageCleanup:[...this.pendingStageCleanup.values()]},null,2);
     const file=path.join(this.stateDir,'state.json');
     this.lastWrite=this.lastWrite.catch(()=>{}).then(async()=>{await writeFile(`${file}.tmp`,text,{mode:0o600});await rename(`${file}.tmp`,file);});
     return this.lastWrite;
@@ -149,7 +175,16 @@ export class LocalEngine extends EventEmitter {
     try{await this.save();}catch(error){this.onboardingComplete=previous;throw error;}
     this.changed();return this.snapshot();
   }
-  async clearHistory() { this.jobs=this.jobs.filter(j=>unfinished(j.status)); await this.save(); this.changed(); }
+  rememberStage(job) {
+    if(job.stageName&&job.stageToken)this.pendingStageCleanup.set(job.stageToken,{
+      id:job.id,directory:job.directory,stageName:job.stageName,stageToken:job.stageToken
+    });
+  }
+  async clearHistory() {
+    const live=this.jobs.filter(job=>unfinished(job.status));
+    for(const job of this.jobs)if(!unfinished(job.status))this.rememberStage(job);
+    this.jobs=live;await this.save();this.changed();
+  }
   validSettings(value){return {speedLimit:Number.isInteger(value.speedLimit)&&value.speedLimit>=0&&value.speedLimit<=100_000_000?value.speedLimit:0,downloadProfile:['fast','balanced','gentle'].includes(value.downloadProfile)?value.downloadProfile:'fast',theme:['dark','light','system'].includes(value.theme)?value.theme:'system',dailyEngineChecks:value.dailyEngineChecks!==false,minimizeToTray:value.minimizeToTray===true,notifications:value.notifications===true};}
   async setSettings(value){
     if(!value||typeof value!=='object')throw Error('Invalid preferences.');
@@ -238,12 +273,18 @@ export class LocalEngine extends EventEmitter {
       if(binary===this.tool('yt-dlp')&&!args.includes('--version'))for(const name of ['ffmpeg','ffprobe','node'])await this.verifier.verify(this.tool(name));
     }
     if(this.closing)throw Error('TurboSave is closing.');
+    const downloader=binary===this.tool('yt-dlp');
+    const fetchMetadata=downloader&&args.includes('--dump-single-json');
     return new Promise((resolve,reject)=>{
       const child=spawn(binary,args,{shell:false,windowsHide:true,cwd:path.dirname(binary),env:processEnv(),stdio:['ignore','pipe','pipe']});
       this.children.add(child);
       let output='',stderr='',pending='',bytes=0,failure=null;const buffers=[];
       const fail=error=>{if(!failure){failure=error;this.kill(child);}};
-      const timer=setTimeout(()=>{const error=new Error('The operation timed out. Check your connection and try again.');error.retryable=true;fail(error);},timeout);
+      const timer=setTimeout(()=>{
+        const action=fetchMetadata?'Fetching source metadata':downloader&&args.at(-2)==='--'?'Downloading the media':'The local tool';
+        const error=new Error(action+' timed out. Try again.');
+        error.retryable=true;fail(error);
+      },timeout);
       if(!asBuffer)child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');onSpawn?.(child);
       child.stdout.on('data',chunk=>{
         if(failure)return;bytes+=Buffer.byteLength(chunk);if(bytes>12_000_000){fail(new Error('The source returned too much metadata.'));return;}
@@ -253,7 +294,21 @@ export class LocalEngine extends EventEmitter {
       });
       child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-12_000);});
       child.on('error',()=>fail(new Error('A bundled engine could not start. Reinstall TurboSave Desktop.')));
-      child.on('close',code=>{this.children.delete(child);clearTimeout(timer);if(failure){reject(failure);return;}if(onLine&&pending)onLine(pending);if(code===0)resolve(asBuffer?Buffer.concat(buffers):output);else{const source=args.at(-1),provider=youtubeSource(source)?'youtube':instagramSource(source)&&args.includes('--cookies')?'instagram':null;const auth=provider&&/sign in|log in|requires login|account cookies.+(?:invalid|expired|no longer valid|rotated)|login_required/i.test(stderr),error=auth?sessionRequired(provider):new Error(safeError(stderr));error.retryable=!auth&&/timed out|connection.*(?:reset|refused|closed)|network.*unreachable|temporary failure|unable to resolve|name resolution/i.test(stderr);reject(error);}});
+      child.on('close',code=>{
+        this.children.delete(child);clearTimeout(timer);
+        if(failure){reject(failure);return;}
+        if(onLine&&pending)onLine(pending);
+        if(code===0){resolve(asBuffer?Buffer.concat(buffers):output);return;}
+        const source=args.at(-1);
+        const provider=downloader&&(youtubeSource(source)?'youtube':instagramSource(source)&&args.includes('--cookies')?'instagram':null);
+        const auth=provider&&/sign[ -]in|log[ -]?in|account cookies.+(?:invalid|expired|no longer valid|rotated)|login_required/i.test(stderr);
+        const fallback=fetchMetadata
+          ? 'The source metadata could not be fetched. Try another public link.'
+          : undefined;
+        const error=auth?sessionRequired(provider):new Error(safeError(stderr,fallback));
+        error.retryable=!auth&&/timed out|connection.*(?:reset|refused|closed)|network.*unreachable|temporary failure|unable to resolve|name resolution/i.test(stderr);
+        reject(error);
+      });
     });
   }
   kill(child) {
@@ -272,7 +327,21 @@ export class LocalEngine extends EventEmitter {
       const args=this.baseArgs();
       if(isInstagramPost(url))args.push('--yes-playlist');
       const raw=await this.run(this.tool('yt-dlp'),[...args,'--dump-single-json','--skip-download','--',url.toString()],{timeout:75_000,onSpawn,carouselEntryId});
-      const {info,formats,carousel}=inspectMediaInfo(url,JSON.parse(raw),carouselEntryId);
+      let metadata;
+      try{metadata=JSON.parse(raw);}catch{throw Error('The source returned unreadable metadata. Fetch the link again.');}
+      const candidatesForCheck=Array.isArray(metadata.formats)?metadata.formats:[metadata];
+      const ambiguous=new Set(candidatesForCheck.filter(candidate=>candidate&&isAmbiguousGenericFormat(metadata,candidate,url)));
+      if(ambiguous.size){
+        const allowed=new Set();
+        const signal=AbortSignal.timeout(5000);
+        for(const candidate of [...ambiguous].slice(0,4)){
+          if(signal.aborted)break;
+          if(await this.verifyMediaIdentity(candidate.url,candidate.ext,{signal}))allowed.add(candidate);
+        }
+        const formats=candidatesForCheck.filter(candidate=>candidate&&(!ambiguous.has(candidate)||allowed.has(candidate)));
+        metadata={...metadata,formats};
+      }
+      const {info,formats,carousel}=inspectMediaInfo(url,metadata,carouselEntryId);
       if(!formats.length)throw new Error('The source did not provide a downloadable video or audio format.');
       const id=randomUUID();
       const candidates=thumbnailCandidates(info),thumbnailUrl=candidates[0];
@@ -378,6 +447,7 @@ export class LocalEngine extends EventEmitter {
     const previousJobs=this.jobs.slice();this.jobs.unshift(job);
     const live=this.jobs.filter(j=>unfinished(j.status));
     const history=this.jobs.filter(j=>!live.includes(j)).slice(0,100-live.length);
+    for(const previous of previousJobs)if(!live.includes(previous)&&!history.includes(previous))this.rememberStage(previous);
     this.jobs=[...live,...history].sort((a,b)=>b.createdAt-a.createdAt);
     this.committingJobs.add(job.id);
     try{await this.save();}
@@ -422,7 +492,8 @@ export class LocalEngine extends EventEmitter {
     const job=this.jobs.find(j=>j.id===id);if(!job||!unfinished(job.status))return;
     job.status='cancelled';job.error='Cancelled by you.';
     if(this.active?.job.id===id)this.active.stoppedAt=Date.now();
-    if(this.active?.job.id===id){this.kill(this.active.child);this.active.resolveDuplicate?.('cancel');}else await cleanStage(job);
+    if(this.active?.job.id===id){this.kill(this.active.child);this.active.resolveDuplicate?.('cancel');}
+    else try{await cleanStage(job);}catch{job.cleanupWarning='The temporary download folder could not be removed. TurboSave will retry at startup.';}
     await this.save();this.changed();
   }
   async askDuplicate(job,match){
@@ -483,12 +554,28 @@ export class LocalEngine extends EventEmitter {
       const names=await readdir(stage);if(!names.includes(expected))throw new Error('No complete output file was produced. Fetch the source again or choose another format.');
       const file=path.join(stage,expected);const details=await stat(file);if(!details.isFile()||!details.size)throw new Error('The source produced an empty file.');
       if(job.format.kind!=='image'){
-        const probe=JSON.parse(await this.run(this.tool('ffprobe'),['-v','error','-protocol_whitelist','file,pipe','-show_entries','stream=codec_type,codec_name:format=duration','-of','json',file],{timeout:30_000,onSpawn:child=>{this.active.child=child;if(stopped(job))this.kill(child);}}));
+        delete job.savedDimensions;
+        delete job.dimensionWarning;
+        let probe;
+        try{
+          const output=await this.run(this.tool('ffprobe'),['-v','error','-protocol_whitelist','file,pipe','-show_entries','stream=codec_type,codec_name,width,height:stream_side_data=rotation:stream_tags=rotate:format=duration','-of','json',file],{timeout:30_000,onSpawn:child=>{this.active.child=child;if(stopped(job))this.kill(child);}});
+          probe=JSON.parse(output);
+        }catch{throw Error('TurboSave could not verify the finished media file. Try another format.');}
         const streams=probe.streams||[];
         if(!streams.some(s=>s.codec_type===job.format.kind))throw new Error('The downloaded file does not contain the requested media type.');
         if(job.format.sound==='with'&&job.format.kind==='video'&&!streams.some(s=>s.codec_type==='audio'))throw new Error('The source did not deliver its promised audio track.');
         if(job.format.mode==='mp3'&&!streams.some(s=>s.codec_name==='mp3'))throw new Error('Audio conversion did not produce a valid MP3.');
         if(job.clip)verifyClipDuration(Number(probe.format?.duration),job.clip);
+        const video=job.format.kind==='video'&&streams.find(stream=>stream.codec_type==='video');
+        if(video&&Number.isSafeInteger(video.width)&&video.width>0&&Number.isSafeInteger(video.height)&&video.height>0){
+          const {width,height}=video;
+          const angle=Number(video.side_data_list?.find(data=>data.rotation!=null)?.rotation??video.tags?.rotate??0);
+          job.savedDimensions={width,height,rotation:Number.isFinite(angle)?angle:0};
+          const expectedWidth=job.format.width,expectedHeight=job.format.height;
+          if(expectedWidth>0&&expectedHeight>0&&(width!==expectedWidth||height!==expectedHeight)){
+            job.dimensionWarning=`Selected ${expectedWidth}×${expectedHeight}, saved ${width}×${height}.`;
+          }
+        }
       }
       if(stopped(job))return;
       job.message='Checking for an existing copy…';this.changed();
@@ -508,13 +595,13 @@ export class LocalEngine extends EventEmitter {
       if(job.clip)job.outputBytes=details.size;
       job.status='completed';job.progress=100;job.speed=null;job.eta=null;job.completedAt=Date.now();
       this.playlists.sync(job);
-    } catch(error) {if(!stopped(job)){if(error.code==='YOUTUBE_AUTH_REQUIRED'){job.status='paused';job.needsRefresh=true;job.message=job.error=error.message;const group=this.playlists.groups.find(g=>g.id===job.playlistGroup);if(group)group.status='paused';}else if(error.retryable&&job.status==='downloading'&&stage){job.status='paused';job.message='Connection interrupted. Resume when your connection is available.';job.error=null;}else{job.status='failed';job.error=error.message;}}}
+    } catch(error) {if(!stopped(job)){if(['YOUTUBE_AUTH_REQUIRED','INSTAGRAM_AUTH_REQUIRED'].includes(error.code)){job.status='paused';job.needsRefresh=true;job.message=job.error=error.message;const group=this.playlists.groups.find(g=>g.id===job.playlistGroup);if(group)group.status='paused';}else if(error.retryable&&job.status==='downloading'&&stage){job.status='paused';job.message='Connection interrupted. Resume when your connection is available.';job.error=null;}else{job.status='failed';job.error=error.message;}}}
     finally {
       clearInterval(clock);this.active.stoppedAt||=Date.now();job.speed=null;job.eta=null;
       // Only remove the exact unique staging directory created for this job.
-      if(stage&&!['paused','interrupted'].includes(job.status)){
+      if(job.stageName&&!['paused','interrupted'].includes(job.status)){
         try{await cleanStage(job);}
-        catch{job.cleanupWarning='The temporary download folder could not be removed. Close any program using it and remove this folder: '+stage;}
+        catch{job.cleanupWarning='The temporary download folder could not be removed. TurboSave will retry at startup.';}
       }
       job.elapsedMs=this.elapsedMs(job);this.active=null;await this.save().catch(()=>{job.cleanupWarning='Queue changes could not be saved. Check disk space and folder permissions.';});this.changed();if(!this.closing)void this.pump();
     }
@@ -526,7 +613,8 @@ export class LocalEngine extends EventEmitter {
     this.proxy?.close();
     const deadline=Date.now()+10_000;
     while((this.active||this.children.size)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
-    await this.save();await this.library.pending.catch(()=>{});
+    if(!this.stateRecoveryWarning)await this.save();
+    await this.library.pending.catch(()=>{});
   }
 }
 
