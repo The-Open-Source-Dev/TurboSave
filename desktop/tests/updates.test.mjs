@@ -2,9 +2,14 @@ import {EventEmitter} from 'node:events';
 import test from 'node:test';import assert from 'node:assert/strict';import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import {UpdateService,newer,checksumFor,githubBytes,desktopRepo,launchAppInstaller} from '../src/updates.mjs';
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
+import {mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
+import {artifactSource,transferArtifact} from '../src/update-artifact.mjs';
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const downloadFixture=read=>async (url,destination,options)=>transferArtifact(artifactSource(await read(url)),destination,options);
 
-test('app installation requires a pinned signature and matching unexpired installer bytes',async()=>{
+test('app installation requires a pinned signature and matching unexpired installer file',async t=>{
+ const folder=await mkdtemp(path.join(os.tmpdir(),'turbosave-installer-'));
+ t.after(()=>rm(folder,{recursive:true,force:true}));
  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
  const trust={version:1,keys:[{id:'test-key',publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64')}]};
  const latest='0.8.0-beta.7',tag='desktop-v'+latest,name=`TurboSave-Desktop-${latest}-setup.exe`;
@@ -21,17 +26,20 @@ test('app installation requires a pinned signature and matching unexpired instal
    if(mode==='interrupted')throw Error('interrupted fixture');
    return result;
  };
- const service=new UpdateService({engine:{},appVersion:'0.8.0-beta.6',trust,read,canInstallApp:true});
+ const service=new UpdateService({engine:{},appVersion:'0.8.0-beta.6',trust,read,download:downloadFixture(read),canInstallApp:true});
  const info=await service.check('app');assert.equal(info.verifiedInstaller,true);
- assert.deepEqual(await service.downloadInstaller(info),{name,bytes:binary});
+ const installer=await service.downloadInstaller(info,folder);
+ assert.equal(installer,path.join(folder,name));assert.deepEqual(await readFile(installer),binary);
+ await rm(installer);
  result=Buffer.from(binary);result[3]^=1;
- await assert.rejects(service.downloadInstaller(info),/verification failed/);
- mode='interrupted';await assert.rejects(service.downloadInstaller(info),/interrupted/);
- mode='expired';await assert.rejects(service.downloadInstaller(info),/expired/);
- mode='bad signature';await assert.rejects(service.downloadInstaller(info),/signature verification failed/);
+ await assert.rejects(service.downloadInstaller(info,folder),/verification failed/);
+ mode='interrupted';await assert.rejects(service.downloadInstaller(info,folder),/interrupted/);
+ mode='expired';await assert.rejects(service.downloadInstaller(info,folder),/expired/);
+ mode='bad signature';await assert.rejects(service.downloadInstaller(info,folder),/signature verification failed/);
+ assert.deepEqual(await readdir(folder),[]);
  const fallback=await service.check('app',{force:true});assert.equal(fallback.available,true);assert.ok(fallback.verificationMessage);
  const untrusted=new UpdateService({engine:{},appVersion:'0.8.0-beta.6',trust:{version:1,keys:[]},read});
- await assert.rejects(untrusted.downloadInstaller(info),/no trusted app update key/);
+ await assert.rejects(untrusted.downloadInstaller(info,folder),/no trusted app update key/);
 });
 
 test('offline setup rejects an unverified local file without calling the installer or network',async t=>{
@@ -40,12 +48,13 @@ test('offline setup rejects an unverified local file without calling the install
  const ff=manifest.publishers.ff;
  await writeFile(path.join(folder,path.posix.basename(new URL(ff.url).pathname)),'corrupt archive');
  let installs=0,reads=0;
- const engine={versions:{'yt-dlp':'2026.10.26',ffmpeg:'Not available',ffprobe:'Not available',node:'v24.22.1'},
+ const engine={stateDir:folder,versions:{'yt-dlp':'2026.10.26',ffmpeg:'Not available',ffprobe:'Not available',node:'v24.22.1'},
    changed(){},pump(){},assertIdleForUpdate(){},toolStore:{install(){installs++;}}};
  const service=new UpdateService({engine,read:async()=>{reads++;}});
  await service.repair({offlineDirectory:folder});
  assert.equal(installs,0);assert.equal(reads,0);assert.equal(engine.ready,false);
  assert.match(engine.engineUpdateWarning,/Offline setup could not verify or install ffmpeg/);
+ assert.deepEqual(await readdir(folder),[path.posix.basename(new URL(ff.url).pathname)]);
 });
 
 test('daily checks reuse fresh metadata and stop advertising installed or newer versions',async()=>{
@@ -75,24 +84,27 @@ test('repair keeps healthy older tools instead of silently upgrading them',async
  assert.equal(service.needsSetup(),false);await service.repair();assert.equal(reads,0);assert.deepEqual(versions,before);assert.equal(engine.ready,true);
 });
 
-test('first-launch setup uses pinned providers, retries a missing pair and keeps healthy tools',async()=>{
-  const {yt,ff,node}=manifest.publishers;
+test('first-launch setup uses pinned providers, retries a missing pair and keeps healthy tools',async t=>{
+  const stateDir=await mkdtemp(path.join(os.tmpdir(),'turbosave-tools-'));
+  t.after(()=>rm(stateDir,{recursive:true,force:true}));
+  const {yt,node}=manifest.publishers,binary=Buffer.from('test archive');
+  const ff={...manifest.publishers.ff,sha256:digest(binary)};
   const visited=[];
   let offline=true;
-  const engine={versions:{'yt-dlp':yt.version,ffmpeg:'ffmpeg version 8.0',ffprobe:'Not available',node:node.version},
+  const engine={stateDir,versions:{'yt-dlp':yt.version,ffmpeg:'ffmpeg version 8.0',ffprobe:'Not available',node:node.version},
     assertIdleForUpdate(){},changed(){},pump(){},
-    toolStore:{async install(kind,bytes,record){
+    toolStore:{async install(kind,file,record){
       assert.equal(kind,'ffmpeg');
       assert.deepEqual(record,ff);
-      assert.equal(bytes.toString(),'test archive');
+      assert.deepEqual(await readFile(file),binary);
       engine.versions.ffmpeg='ffmpeg version '+ff.version;
       engine.versions.ffprobe='ffprobe version '+ff.version;
     }}};
-  const service=new UpdateService({engine,read:async url=>{
+  const service=new UpdateService({engine,publishers:{yt,ff,node},download:downloadFixture(async url=>{
     visited.push(url);
     if(offline)throw Error('offline');
-    return Buffer.from('test archive');
-  }});
+    return binary;
+  })});
   assert.equal(service.needsSetup(),true);
   await service.repair();
   assert.equal(engine.ready,false);
@@ -103,6 +115,7 @@ test('first-launch setup uses pinned providers, retries a missing pair and keeps
   assert.equal(service.needsSetup(),false);
   await service.repair();
   assert.deepEqual(visited,[ff.url,ff.url]);
+  assert.deepEqual(await readdir(stateDir),[]);
 });
 
 test('desktop update discovery selects a newer installable Windows release only',async()=>{
@@ -128,12 +141,15 @@ test('release comparisons and checksum parsing reject ambiguous update inputs',a
  const digest='a'.repeat(64);assert.equal(checksumFor(`${digest}  yt-dlp.exe\n`,'yt-dlp.exe'),digest);assert.throws(()=>checksumFor(`${digest}  other.exe`,'yt-dlp.exe'));
  for(const url of ['http://github.com/file','https://evil.example/file','https://github.com.evil.example/file','https://user:pass@github.com/file'])await assert.rejects(()=>githubBytes(url),/trusted/);
 });
-test('official engine update is checksum-verified before it can be installed',async()=>{
+test('official engine update is checksum-verified before it can be installed',async t=>{
+ const stateDir=await mkdtemp(path.join(os.tmpdir(),'turbosave-tool-update-'));
+ t.after(()=>rm(stateDir,{recursive:true,force:true}));
  const binary=Buffer.from('MZverified fixture'),hash=createHash('sha256').update(binary).digest('hex'),visits=[];let installed=false;
- const engine={settings:{},versions:{'yt-dlp':'2026.10.25'},assertIdleForUpdate(){},changed(){},pump(){},async installDownloader(bytes,version,digest){assert.deepEqual(bytes,binary);assert.equal(version,'2026.10.26');assert.equal(digest,hash);installed=true;}};
+ const engine={stateDir,settings:{},versions:{'yt-dlp':'2026.10.25'},assertIdleForUpdate(){},changed(){},pump(){},async installDownloader(file,version,digest){assert.deepEqual(await readFile(file),binary);assert.equal(version,'2026.10.26');assert.equal(digest,hash);installed=true;}};
  const read=async url=>{visits.push(url);return url.includes('api.github.com')?Buffer.from(JSON.stringify({tag_name:'2026.10.26'})):url.endsWith('SHA2-256SUMS')?Buffer.from(`${hash}  yt-dlp.exe`):binary;};
- const service=new UpdateService({engine,appVersion:'0.5.0',read});assert.equal((await service.installDownloader()).installed,true);assert.equal(installed,true);assert.ok(visits.every(url=>url.startsWith('https://api.github.com/repos/yt-dlp/yt-dlp/')||url.startsWith('https://github.com/yt-dlp/yt-dlp/releases/download/')));assert.equal(engine.maintenance,false);
- installed=false;const tampered=new UpdateService({engine,appVersion:'0.5.0',read:async url=>url.endsWith('yt-dlp.exe')?Buffer.from('MZtampered'):read(url)});await assert.rejects(()=>tampered.installDownloader(),/verification failed/);assert.equal(installed,false);assert.equal(engine.maintenance,false);
+ const service=new UpdateService({engine,appVersion:'0.5.0',read,download:downloadFixture(read)});assert.equal((await service.installDownloader()).installed,true);assert.equal(installed,true);assert.ok(visits.every(url=>url.startsWith('https://api.github.com/repos/yt-dlp/yt-dlp/')||url.startsWith('https://github.com/yt-dlp/yt-dlp/releases/download/')));assert.equal(engine.maintenance,false);
+ installed=false;const tampered=new UpdateService({engine,appVersion:'0.5.0',read,download:downloadFixture(async()=>Buffer.from('MZtampered'))});await assert.rejects(()=>tampered.installDownloader(),/verification failed/);assert.equal(installed,false);assert.equal(engine.maintenance,false);
+ assert.deepEqual(await readdir(stateDir),[]);
 });
 
 
@@ -154,17 +170,20 @@ test('app checks publish startup state, reuse the daily cache and skip installer
  await next.check('app',{force:true});assert.equal(reads,2);assert.equal(changes,3);
 });
 
-test('update all forces a check, skips unavailable engines, and holds maintenance across sequential installs',async()=>{
+test('update all forces a check, skips unavailable engines, and holds maintenance across sequential installs',async t=>{
+ const stateDir=await mkdtemp(path.join(os.tmpdir(),'turbosave-tool-batch-'));
+ t.after(()=>rm(stateDir,{recursive:true,force:true}));
+ const binary=Buffer.from('fixture');
  const statuses=[],installs=[];
- const engine={versions:{},changed(){if(this.toolStatus)statuses.push(this.toolStatus);},pump(){assert.equal(this.maintenance,false);},
+ const engine={stateDir,versions:{},changed(){if(this.toolStatus)statuses.push(this.toolStatus);},pump(){assert.equal(this.maintenance,false);},
   assertIdleForUpdate(){assert.equal(this.maintenance,undefined);},
   toolStore:{async install(kind){assert.equal(engine.maintenance,true);installs.push(kind);if(kind==='ffmpeg')throw Error('fixture');}}};
- const service=new UpdateService({engine,read:async()=>Buffer.from('fixture')});
+ const service=new UpdateService({engine,download:downloadFixture(async()=>binary)});
  service.dailyCheck=async options=>{
   assert.deepEqual(options,{force:true});
   return {results:[{kind:'yt-dlp',available:true,error:'unavailable'},{kind:'ffmpeg',available:true},{kind:'node',available:true}]};
  };
- service.check=async kind=>({kind,available:true,latest:'1.0.0',url:'fixture',sha256:'fixture'});
+ service.check=async kind=>({kind,available:true,latest:'1.0.0',url:'fixture',sha256:digest(binary)});
  assert.match((await service.installAll()).message,/Could not update ffmpeg/);
  assert.deepEqual(installs,['ffmpeg','node']);
  assert.deepEqual(statuses,['Updating ffmpeg (1/2)…','Updating node (2/2)…']);

@@ -27,6 +27,9 @@ export function verifyRelease(bytes,envelope,trust,{repository,version,now=Date.
 }
 
 export function verifyInstaller(bytes,asset){
-  if(bytes.length!==asset.bytes||bytes.toString('ascii',0,2)!=='MZ'||
-     createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw Error('Installer verification failed.');
+  verifyInstallerIdentity({bytes:bytes.length,magic:bytes.toString('ascii',0,2),sha256:createHash('sha256').update(bytes).digest('hex')},asset);
+}
+
+export function verifyInstallerIdentity(file,asset){
+  if(file.bytes!==asset.bytes||file.magic!=='MZ'||file.sha256!==asset.sha256)throw Error('Installer verification failed.');
 }

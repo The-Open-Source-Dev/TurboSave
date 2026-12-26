@@ -218,11 +218,9 @@ handle('updates:install-app',async()=>{
   try{
     const info=await updates.check('app');
     if(!info.verifiedInstaller)throw Error(info.verificationMessage||'A verified installer is unavailable.');
-    const {name,bytes}=await updates.downloadInstaller(info);
     if(quitting||engine.closing)return {cancelled:true};
     directory=await mkdtemp(path.join(engine.stateDir,'app-update-'));
-    const installer=path.join(directory,name);
-    await writeFile(installer,bytes,{flag:'wx',mode:0o600});
+    const installer=await updates.downloadInstaller(info,directory);
     if(quitting||engine.closing)return {cancelled:true};
     await launchAppInstaller(installer).catch(()=>{
       throw Error('Windows could not launch the verified installer. Use the release page to install manually.');

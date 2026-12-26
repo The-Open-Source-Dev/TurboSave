@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from 'node:path';
-const utilities={powershell:['WindowsPowerShell','v1.0','powershell.exe'],taskkill:['taskkill.exe']};
+const utilities={powershell:['WindowsPowerShell','v1.0','powershell.exe'],taskkill:['taskkill.exe'],curl:['curl.exe']};
 export function windowsSystemTool(name){
   if(!Object.hasOwn(utilities,name))throw Error('Unknown Windows utility.');
   const root=process.env.SystemRoot||process.env.WINDIR||'C:\\Windows';

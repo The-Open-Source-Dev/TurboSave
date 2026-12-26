@@ -9,7 +9,9 @@ export function playlistSource(value){
 }
 export function playlistFormat(formats,{kind,height}){
   if(kind==='audio')return formats.find(f=>f.mode==='mp3');
-  return formats.filter(f=>f.kind==='video'&&f.sound==='with'&&(!height||f.height<=height)).sort((a,b)=>b.height-a.height||(a.extension==='mp4'?-1:1)-(b.extension==='mp4'?-1:1))[0];
+  const shortEdge=({width,height})=>width>0&&height>0?Math.min(width,height):height||width||0;
+  return formats.filter(f=>f.kind==='video'&&f.sound==='with'&&(!height||(shortEdge(f)>0&&shortEdge(f)<=height)))
+    .sort((a,b)=>shortEdge(b)-shortEdge(a)||(a.extension==='mp4'?-1:1)-(b.extension==='mp4'?-1:1))[0];
 }
 export class PlaylistManager{
   constructor(engine){this.engine=engine;this.groups=[];this.committingGroups=new Set();this.previews=new Map();}

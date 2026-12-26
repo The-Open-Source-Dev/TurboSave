@@ -1,4 +1,5 @@
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
+import {artifactSource,transferArtifact} from '../src/update-artifact.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp,readFile,writeFile,mkdir} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {createHash} from 'node:crypto';
 import {LocalEngine,defaultSettings} from '../src/engine.mjs';import {playlistFormat,playlistSource} from '../src/playlists.mjs';import {thumbnailCandidates} from '../src/thumbnail.mjs';import {UpdateService,newer} from '../src/updates.mjs';
 async function fixture(){const root=await mkdtemp(path.join(os.tmpdir(),'turbosave-08-'));const engine=new LocalEngine({stateDir:root,toolsDir:root,downloadsDir:path.join(root,'downloads')});engine.run=async()=> '2026.10.26';await engine.init();engine.pump=async()=>{};return{root,engine};}
@@ -47,10 +48,24 @@ test('failed playlist entries can retry even after working history was cleared',
  const {engine}=await fixture();engine.playlists.groups=[{id:'g',status:'completed',preference:{kind:'video',height:1080},directory:engine.downloadsDir,entries:[{key:'1',index:1,title:'Retry me',status:'failed',source:'https://www.youtube.com/watch?v=abcdefghijk',jobId:'cleared'}]}];
  await engine.playlists.retryEntry('g','1');assert.equal(engine.playlists.groups[0].entries[0].status,'pending');engine.playlists.feed();assert.equal(engine.jobs[0].needsRefresh,true);assert.notEqual(engine.jobs[0].id,'cleared');await engine.close();
 });
+test('playlist caps and sorting use the short edge of portrait and landscape formats',()=>{
+ const video={kind:'video',sound:'with',extension:'mp4'};
+ const formats=[
+  {...video,id:'portrait-4k',width:2160,height:3840},
+  {...video,id:'portrait-720',width:720,height:1280},
+  {...video,id:'portrait-1080',width:1080,height:1920},
+  {...video,id:'landscape-1080',width:1920,height:1080,extension:'webm'},
+ ];
+ assert.equal(playlistFormat(formats,{kind:'video',height:1080}).id,'portrait-1080');
+ assert.equal(playlistFormat(formats,{kind:'video',height:720}).id,'portrait-720');
+ assert.equal(playlistFormat(formats,{kind:'video'}).id,'portrait-4k');
+});
 test('repair covers a missing FFprobe pair, and interrupted tool installation never activates it',async()=>{
  const {engine}=await fixture();engine.versions={'yt-dlp':'2026.10.26',ffmpeg:'ffmpeg version 9.0.2',ffprobe:'Not available',node:'v24.22.1'};
  const calls=[],install=engine.toolStore.install.bind(engine.toolStore);
- const updates=new UpdateService({engine,read:async()=>Buffer.from('fixture')});
+ const binary=Buffer.from('fixture');
+ const publishers={...manifest.publishers,ff:{...manifest.publishers.ff,sha256:createHash('sha256').update(binary).digest('hex')}};
+ const updates=new UpdateService({engine,publishers,download:(_url,destination,options)=>transferArtifact(artifactSource(binary),destination,options)});
  engine.toolStore.install=async(kind,_bytes,{version})=>{calls.push([kind,version]);engine.versions.ffprobe='ffprobe version '+version;};
  await updates.repair();assert.deepEqual(calls,[['ffmpeg',manifest.publishers.ff.version]]);assert.equal(engine.ready,true);
  engine.toolStore.install=install;

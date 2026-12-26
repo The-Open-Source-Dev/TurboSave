@@ -153,14 +153,19 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
         ),
-        builder: (_) => SafeArea(
+        builder: (sheetContext) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             child: SingleChildScrollView(
               child: _MediaPanel(
                 provider: provider,
                 onStarted: () {
-                  Navigator.pop(context);
+                  if (!sheetContext.mounted ||
+                      !mounted ||
+                      ModalRoute.of(sheetContext)?.isCurrent != true) {
+                    return;
+                  }
+                  Navigator.pop(sheetContext);
                   HapticFeedback.mediumImpact();
                   widget.onNavigateToDownloads();
                 },

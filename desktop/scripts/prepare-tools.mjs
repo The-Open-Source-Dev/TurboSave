@@ -6,17 +6,18 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {writeEngineManifest} from './engine-manifest.mjs';
 import {windowsSystemTool} from '../src/system-tools.mjs';
+import {fallbackFFmpegVersion,nodeReleaseChecksum} from './publisher-settings.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const vendor = path.join(root,'vendor'), downloads = path.join(vendor,'downloads');
 await mkdir(path.join(vendor,'bin'),{recursive:true}); await mkdir(path.join(vendor,'licenses'),{recursive:true}); await mkdir(downloads,{recursive:true});
 const headers = { 'user-agent':'TurboSave-Desktop-Build/0.1' };
-async function fetchText(url) { try {const r=await fetch(url,{headers,signal:AbortSignal.timeout(60_000)}); if(!r.ok)throw new Error(`Publisher request failed: HTTP ${r.status}`); return await r.text();} catch { return execFileSync('curl.exe',['--fail','--location','--silent','--show-error','--max-time','90',url],{encoding:'utf8',maxBuffer:20_000_000,windowsHide:true});} }
+async function fetchText(url) { try {const r=await fetch(url,{headers,signal:AbortSignal.timeout(60_000)}); if(!r.ok)throw new Error(`Publisher request failed: HTTP ${r.status}`); return await r.text();} catch { return execFileSync(windowsSystemTool('curl'),['--fail','--location','--silent','--show-error','--max-time','90',url],{encoding:'utf8',maxBuffer:20_000_000,windowsHide:true});} }
 async function download(url,destination,expected) {
   if(!/^[a-f0-9]{64}$/i.test(expected))throw new Error('Publisher SHA-256 is required.');
   try { const old=await readFile(destination); if(createHash('sha256').update(old).digest('hex')===expected.toLowerCase()) return; } catch {}
   let data;
   try {const r=await fetch(url,{headers,signal:AbortSignal.timeout(600_000)}); if(!r.ok)throw new Error(`Engine download failed: HTTP ${r.status}`);data=Buffer.from(await r.arrayBuffer());}
-  catch {data=execFileSync('curl.exe',['--fail','--location','--silent','--show-error','--max-time','600',url],{maxBuffer:300_000_000,windowsHide:true});}
+  catch {data=execFileSync(windowsSystemTool('curl'),['--fail','--location','--silent','--show-error','--max-time','600',url],{maxBuffer:300_000_000,windowsHide:true});}
   if(createHash('sha256').update(data).digest('hex')!==expected.toLowerCase())throw new Error('Engine checksum mismatch.');
   await writeFile(destination,data); console.log(`Verified ${path.basename(destination)} (${Math.round(data.length/1e6)} MB)`);
 }
@@ -35,14 +36,11 @@ else {
   const match=sums.split('\n').find(line=>/\s+yt-dlp\.exe\s*$/.test(line));
   if(!match)throw new Error('yt-dlp publisher checksum missing.');
   yt={version:release.tag_name,url:`https://github.com/yt-dlp/yt-dlp/releases/download/${release.tag_name}/yt-dlp.exe`,sha256:match.trim().split(/\s+/)[0],source:`https://github.com/yt-dlp/yt-dlp/tree/${release.tag_name}`};
-  const ffRelease=JSON.parse(await fetchText('https://api.github.com/repos/GyanD/codexffmpeg/releases/tags/9.0.2'));
-  const ffAsset=ffRelease.assets.find(a=>a.name==='ffmpeg-9.0.2-essentials_build.zip');
+  const ffRelease=JSON.parse(await fetchText('https://api.github.com/repos/GyanD/codexffmpeg/releases/tags/'+fallbackFFmpegVersion));
+  const ffAsset=ffRelease.assets.find(a=>a.name===`ffmpeg-${fallbackFFmpegVersion}-essentials_build.zip`);
   if(!ffAsset?.digest?.startsWith('sha256:'))throw new Error('FFmpeg publisher checksum missing.');
-  ff={version:ffRelease.tag_name,url:ffAsset.browser_download_url,sha256:ffAsset.digest.slice(7),source:'https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2'};
-  const nodeSums=await fetchText('https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt');
-  const line=nodeSums.split('\n').find(l=>l.endsWith('-win-x64.zip'));
-  const [sha256,name]=line.trim().split(/\s+/);
-  node={version:name.replace(/^node-|\-win-x64.zip$/g,''),url:`https://nodejs.org/dist/${name.split('-win-')[0].replace('node-','')}/${name}`,sha256,source:'https://github.com/nodejs/node'};
+  ff={version:ffRelease.tag_name,url:ffAsset.browser_download_url,sha256:ffAsset.digest.slice(7),source:'https://github.com/GyanD/codexffmpeg/releases/tag/'+fallbackFFmpegVersion};
+  node=nodeReleaseChecksum(await fetchText('https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt'));
   await writeFile(path.join(root,'engines.lock.json'),JSON.stringify({yt,ff,node},null,2)+'\n');
 }
 await download(yt.url,path.join(vendor,'bin','yt-dlp.exe'),yt.sha256);

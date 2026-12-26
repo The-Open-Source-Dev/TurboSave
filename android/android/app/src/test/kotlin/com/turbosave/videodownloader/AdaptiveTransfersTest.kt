@@ -45,4 +45,11 @@ class AdaptiveTransfersTest {
         assertEquals(true, (result["error"] as String).contains("403"))
         assertEquals("failed", combinedParts(video, null)["status"])
     }
+
+    @Test fun completedWithUnknownTotalUsesTheTransferredBytes() {
+        val part = PartState(DownloadManager.STATUS_SUCCESSFUL, 153, -1)
+        assertEquals(153L, completedPartBytes(part))
+        assertEquals(0L, completedPartBytes(part.copy(bytes = -1)))
+        assertEquals(190L, completedPartBytes(part.copy(bytes = -1, total = 190)))
+    }
 }

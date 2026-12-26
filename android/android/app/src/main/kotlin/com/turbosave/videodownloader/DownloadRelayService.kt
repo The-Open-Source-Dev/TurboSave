@@ -256,43 +256,33 @@ class DownloadRelayService : JobService() {
 
     private fun serveClip(client: Socket, token: String, route: JSONObject, headers: Map<String, String>,
                           resume: String?, onHeaders: () -> Unit) {
-        check(clipWorker.tryAcquire()) { "Another clip is being prepared." }
         val file = clipFile(token)
-        val budget = NetworkBudget(55_000)
-        try {
-            var lastCheck = 0L
-            fun checkActive() {
-                budget.check()
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (now - lastCheck < 500) return
-                lastCheck = now
-                check(!stopping && (!route.getBoolean("wifi") || wifiAvailable())) { "Clip interrupted." }
-                val id = synchronized(this) { routes.optJSONObject(token)?.optLong("id", -1) ?: error("Clip removed.") }
-                if (id > 0) {
-                    val downloads = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                    downloads.query(DownloadManager.Query().setFilterById(id)).use { check(it.moveToFirst()) { "Clip cancelled." } }
-                }
+        var lastCheck = -500L
+        fun checkActive() {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastCheck < 500) return
+            lastCheck = now
+            check(!stopping && (!route.getBoolean("wifi") || wifiAvailable())) { "Clip interrupted." }
+            val id = synchronized(this) { routes.optJSONObject(token)?.optLong("id", -1) ?: error("Clip removed.") }
+            if (id > 0) {
+                val downloads = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                downloads.query(DownloadManager.Query().setFilterById(id)).use { check(it.moveToFirst()) { "Clip cancelled." } }
             }
-            if (!file.isFile) {
-                require(resume == null || resume == "bytes=0-") { "The prepared clip was removed. Retry the clip from Activity." }
-                val scratch = File.createTempFile("turbosave-clip-$token-", ".part", cacheDir)
-                try {
-                    checkActive()
-                    val range = VideoClip(route.getLong("clipStart"), route.getLong("clipEnd"), route.optString("clipMode", "fast"))
-                    val keyframeUs = writeVideoClip(scratch, route.getString("url"), rules,
-                        headers.filterKeys { it.lowercase() !in setOf("range", "if-range", "if-match") }, range, budget, ::checkActive)
-                    if (range.mode == "accurate") {
-                        val adjusted = File.createTempFile("turbosave-clip-$token-", ".part", cacheDir)
-                        try {
-                            writeAccurateClip(applicationContext, scratch, adjusted,
-                                (range.startMs - keyframeUs / 1000).coerceAtLeast(0), range.endMs - range.startMs, ::checkActive)
-                            check(adjusted.renameTo(file)) { "Could not save the prepared clip." }
-                        } finally { adjusted.delete() }
-                    } else check(scratch.renameTo(file)) { "Could not save the prepared clip." }
-                } finally {
-                    scratch.delete()
-                }
+        }
+        if (!file.isFile) {
+            require(resume == null || resume == "bytes=0-") { "The prepared clip was removed. Retry the clip from Activity." }
+            check(clipWorker.tryAcquire()) { "Another clip is being prepared." }
+            try {
+                if (!file.isFile) prepareClip(token, file, route, headers, ::checkActive)
+            } finally {
+                clipWorker.release()
             }
+        }
+        checkActive()
+        // Publish the prepared file before writing to this client. DownloadManager can reconnect
+        // if it closed the socket while a slow clip was being encoded.
+        val budget = ClipPhase.TRANSFER.budget()
+        budget.closeAtDeadline(client).use {
             RandomAccessFile(file, "r").use { input ->
                 val length = input.length()
                 val offset = resume?.removePrefix("bytes=")?.removeSuffix("-")?.toLongOrNull() ?: 0L
@@ -305,15 +295,42 @@ class DownloadRelayService : JobService() {
                 onHeaders()
                 val buffer = ByteArray(65536)
                 while (true) {
+                    budget.check()
                     checkActive()
                     val bytes = input.read(buffer)
                     if (bytes < 0) break
                     output.write(buffer, 0, bytes)
                 }
             }
-        } finally {
-            clipWorker.release()
         }
+    }
+
+    private fun prepareClip(token: String, file: File, route: JSONObject, headers: Map<String, String>, checkActive: () -> Unit) {
+        val scratch = File.createTempFile("turbosave-clip-$token-", ".part", cacheDir)
+        try {
+            checkActive()
+            val range = VideoClip(route.getLong("clipStart"), route.getLong("clipEnd"), route.optString("clipMode", "fast"))
+            val keyframeUs = writeVideoClip(scratch, route.getString("url"), rules,
+                headers.filterKeys { it.lowercase() !in setOf("range", "if-range", "if-match") },
+                range, ClipPhase.SOURCE.budget(), checkActive)
+            if (range.mode == "accurate") {
+                val adjusted = File.createTempFile("turbosave-clip-$token-", ".part", cacheDir)
+                try {
+                    val budget = ClipPhase.ENCODE.budget()
+                    writeAccurateClip(applicationContext, scratch, adjusted,
+                        (range.startMs - keyframeUs / 1000).coerceAtLeast(0), range.endMs - range.startMs) {
+                        budget.check()
+                        checkActive()
+                    }
+                    publishClip(token, adjusted, file)
+                } finally { adjusted.delete() }
+            } else publishClip(token, scratch, file)
+        } finally { scratch.delete() }
+    }
+
+    @Synchronized private fun publishClip(token: String, scratch: File, output: File) {
+        check(routes.has(token) && !stopping) { "Clip interrupted." }
+        check(scratch.renameTo(output)) { "Could not save the prepared clip." }
     }
 
     @Synchronized private fun collectFinished() {

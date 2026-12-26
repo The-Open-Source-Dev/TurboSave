@@ -139,6 +139,62 @@ void main() {
   });
 
   widgetCase(
+    'a completed enqueue cannot pop a dialog above its download sheet',
+    (tester) async {
+      final nativeId = Completer<int>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(AndroidDownloadService.channel, (
+            call,
+          ) async {
+            calls.add(call);
+            return switch (call.method) {
+              'inspect' => {'bytes': 4000000},
+              'enqueue' => nativeId.future,
+              'query' => [],
+              _ => null,
+            };
+          });
+      pending = [
+        {'id': 'pending-share', 'text': source},
+      ];
+      final navigator = GlobalKey<NavigatorState>();
+      await provider.ready;
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: MaterialApp(
+            navigatorKey: navigator,
+            home: const MainNavigationScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final permission = find.text(
+        'I own this file or have permission to download it.',
+      );
+      await tester.ensureVisible(permission);
+      await tester.tap(permission);
+      await tester.pump();
+      final start = find.text('Start download');
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pump();
+      expect(calls.where((call) => call.method == 'enqueue'), hasLength(1));
+      unawaited(
+        showDialog<void>(
+          context: navigator.currentContext!,
+          builder: (_) => const AlertDialog(title: Text('Another dialog')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      nativeId.complete(23);
+      await tester.pumpAndSettle();
+      expect(find.text('Another dialog'), findsOneWidget);
+      expect(provider.activeTasks.single.nativeDownloadId, 23);
+    },
+  );
+
+  widgetCase(
     'duplicate native delivery is processed once and warm shares are received',
     (tester) async {
       final handled = <String>[];

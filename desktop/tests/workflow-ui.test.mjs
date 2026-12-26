@@ -169,6 +169,31 @@ test('an explicit custom destination survives Settings changes and Use default r
  await f.updateState({downloadsDir:'F:\\Latest default'});assert.equal(doc.querySelector('#view-download [data-folder]').textContent,'F:\\Latest default');
  }finally{f.dom.window.close();}
 });
+test('an override equal to the old default keeps its explicit destination',async()=>{
+ const f=await fixture();try{
+   const old=f.$('#view-download [data-folder]').textContent;
+   f.dom.window.turbo.chooseFolder=async()=>({changed:true,directory:old});
+   await f.click('#view-download [data-choose-folder]');
+   await f.updateState({downloadsDir:'E:\\New default'});
+   assert.equal(f.$('#view-download [data-folder]').textContent,old);
+   assert.equal(f.$('#view-bulk [data-folder]').textContent,'E:\\New default');
+   assert.equal(f.$('#settings-folder').textContent,'E:\\New default');
+ }finally{f.dom.window.close();}
+});
+test('global shortcuts wait for every modal dialog to close',async()=>{
+ const f=await fixture();try{
+   const w=f.dom.window,document=w.document;
+   const press=key=>document.dispatchEvent(new w.KeyboardEvent('keydown',{key,ctrlKey:true,bubbles:true,cancelable:true}));
+   for(const id of ['duplicate-dialog','source-choice','tutorial-offer','youtube-dialog','welcome','guide-dialog']){
+     const modal=f.$('#'+id);modal.showModal();
+     assert.equal(press('l'),true,id);assert.equal(press('j'),true,id);
+     assert.equal(f.$('#view-activity').hidden,true,id);
+     modal.close();
+   }
+   assert.equal(press('j'),false);assert.equal(f.$('#view-activity').hidden,false);
+   assert.equal(press('l'),false);assert.equal(document.activeElement,f.$('#source-url'));
+ }finally{f.dom.window.close();}
+});
 test('cancelling a folder choice preserves inheritance and independent Batch overrides',async()=>{
  const f=await fixture();try{const w=f.dom.window,doc=w.document;w.turbo.chooseFolder=async()=>({changed:true,directory:'D:\\Batch only'});await f.click('#view-bulk [data-choose-folder]');w.turbo.chooseFolder=async()=>({changed:false,directory:'C:\\Downloads\\TurboSave'});await f.click('#view-download [data-choose-folder]');await f.updateState({downloadsDir:'E:\\Default'});
  assert.equal(doc.querySelector('#view-download [data-folder]').textContent,'E:\\Default');assert.equal(doc.querySelector('#view-bulk [data-folder]').textContent,'D:\\Batch only');

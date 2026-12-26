@@ -62,16 +62,20 @@ foreach ($taskKind in @(@{Name='small';Value=0},@{Name='big';Value=1})) {
 $startFolders = @([Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('CommonPrograms'))
 $shell = New-Object -ComObject Shell.Application
 $shortcutReader = New-Object -ComObject WScript.Shell
+function Get-ShortcutAppId($Item) {
+    if ($null -ne $Item) { $Item.ExtendedProperty('System.AppUserModel.ID') }
+}
 $startMenuShortcuts = @(
     foreach ($folder in $startFolders) {
         $link = Join-Path $folder 'TurboSave Desktop.lnk'
         if (!(Test-Path -LiteralPath $link)) { continue }
         $target = $shortcutReader.CreateShortcut($link)
         if ($target.TargetPath -ne $taskProcess.Path) { continue }
-        $item = $shell.NameSpace($folder).ParseName('TurboSave Desktop.lnk')
+        $namespace = $shell.NameSpace($folder)
+        $item = if ($null -ne $namespace) { $namespace.ParseName('TurboSave Desktop.lnk') }
         [ordered]@{
             path=$link
-            appId=$item.ExtendedProperty('System.AppUserModel.ID')
+            appId=(Get-ShortcutAppId $item)
             target=$target.TargetPath
             icon=$target.IconLocation
         }
@@ -80,6 +84,9 @@ $startMenuShortcuts = @(
 $windowAppId = [TurboSaveBrandingProbe.Probe]::Read($taskHandle,5)
 $apps = $shell.NameSpace('shell:AppsFolder')
 $appEntry = if($windowAppId -and $apps) { $apps.ParseName($windowAppId) }
+$appsFolderEntry = if($appEntry) {
+    [ordered]@{name=$appEntry.Name;target=$appEntry.ExtendedProperty('System.Link.TargetParsingPath')}
+}
 $taskReport = [ordered]@{
     processId=$taskProcess.Id
     executable=$taskProcess.Path
@@ -88,9 +95,7 @@ $taskReport = [ordered]@{
     taskbarIconResource=[TurboSaveBrandingProbe.Probe]::Read($taskHandle,3)
     relaunchDisplayName=[TurboSaveBrandingProbe.Probe]::Read($taskHandle,4)
     startMenuShortcuts=$startMenuShortcuts
-    appsFolderEntry=if($appEntry) {
-        [ordered]@{name=$appEntry.Name;target=$appEntry.ExtendedProperty('System.Link.TargetParsingPath')}
-    }
+    appsFolderEntry=$appsFolderEntry
     windowIcons=$windowIcons
 }
 $taskReport | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $taskOutput 'windows-properties.json') -Encoding UTF8

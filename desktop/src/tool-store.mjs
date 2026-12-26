@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile,rename,lstat,realpath,readdir,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {windowsSystemTool} from './system-tools.mjs';
-const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+import {artifactSource,transferArtifact} from './update-artifact.mjs';
 const names={ffmpeg:['ffmpeg','ffprobe'],node:['node']};
 const quote=value=>"'"+value.replaceAll("'","''")+"'";
 const managedName=/^(?:ffmpeg|node)-[\w.+-]{1,80}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -55,19 +55,21 @@ export class ToolStore{
       }
     }catch{/* Cleanup is best effort. Active engines remain usable. */}
   }
-  async install(kind,bytes,{version,sha256}){
-    if(!names[kind]||!/^[\w.+-]{1,80}$/.test(version)||hash(bytes)!==sha256)throw Error('Tool archive verification failed.');
+  async install(kind,source,{version,sha256}){
+    if(!names[kind]||!/^[\w.+-]{1,80}$/.test(version))throw Error('Tool archive verification failed.');
     const e=this.engine,folder=kind+'-'+version+'-'+randomUUID();
     const dir=path.join(await engineDirectory(e.stateDir,'managed-tools',true),folder);
     await mkdir(dir);const archive=path.join(dir,'verified.zip');let installed=false;
     try{
-      await writeFile(archive,bytes,{flag:'wx'});
+      const zipped=await transferArtifact(artifactSource(source),archive,{limit:300_000_000});
+      if(zipped.sha256!==sha256)throw Error('Tool archive verification failed.');
       const extracts=names[kind].map(name=>`$entry=@($zip.Entries|Where-Object {$_.FullName.EndsWith(${quote('/'+(kind==='ffmpeg'?'bin/':'')+name+'.exe')})});if($entry.Count -ne 1 -or $entry[0].Length -gt 200000000){throw 'Unexpected archive content'};[IO.Compression.ZipFileExtensions]::ExtractToFile($entry[0],${quote(path.join(dir,name+'.exe'))},$false);`).join('');
       await e.run(windowsSystemTool('powershell'),['-NoProfile','-NonInteractive','-Command',`$ErrorActionPreference='Stop';Add-Type -AssemblyName System.IO.Compression.FileSystem;$zip=[IO.Compression.ZipFile]::OpenRead(${quote(archive)});try{${extracts}}finally{$zip.Dispose()}`],{timeout:60_000});
       const files=[];
       for(const name of names[kind]){
-        const file=path.join(dir,name+'.exe'),data=await readFile(file);if(data.toString('ascii',0,2)!=='MZ')throw Error('The archive did not contain a Windows executable.');
-        const digest=hash(data);e.verifier.register(file,digest,{size:data.length});await e.verifier.verify(file);
+        const file=path.join(dir,name+'.exe'),data=await transferArtifact(artifactSource(file),null,{limit:200_000_000});
+        if(data.magic!=='MZ')throw Error('The archive did not contain a Windows executable.');
+        const digest=data.sha256;e.verifier.register(file,digest,{size:data.bytes});await e.verifier.verify(file);
         const reported=(await e.run(file,[kind==='node'?'--version':'-version'],{timeout:20_000})).trim().split(/\r?\n/)[0];
         if(kind==='node'?!reported.startsWith(version):!reported.startsWith(`${name} version ${version}`))throw Error('The downloaded tool reported a different version.');
         files.push({name,sha256:digest,version:reported.slice(0,120)});

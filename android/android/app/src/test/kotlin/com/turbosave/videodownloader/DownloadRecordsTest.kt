@@ -110,26 +110,27 @@ class DownloadRecordsTest {
         assertEquals(setOf(3L), savedPending)
     }
 
-    @Test fun verificationCacheIsPrunedWithOwnership() {
+    @Test fun verificationDetectsDeletedFilesAndRecoversFromTransientReadFailures() {
         val records = records(setOf(1L, 2L))
         var reads = 0
         assertTrue(records.verify(1L) { reads++; true })
-        assertTrue(records.verify(1L) { fail("Repeated cached verification"); false })
+        assertFalse(records.verify(1L) { reads++; false })
+        assertTrue(records.verify(1L) { reads++; true })
         records.reconcile(setOf(2L)) { it }
         assertFalse(records.verify(1L) { fail("Verified an unowned file"); true })
         records.add(1L)
         assertTrue(records.verify(1L) { reads++; true })
-        assertEquals(2, reads)
+        assertEquals(4, reads)
     }
 
-    @Test fun cancelForgetsOwnershipPendingStateAndCachedVerification() {
+    @Test fun cancelForgetsOwnershipAndPendingState() {
         val records = records(emptySet())
         records.add(9L)
         records.verify(9L) { true }
         records.forget(9L)
         assertTrue(savedOwned.isEmpty())
         assertTrue(savedPending.isEmpty())
-        assertFalse(records.verify(9L) { fail("Stale cache retained"); true })
+        assertFalse(records.verify(9L) { fail("Verified an unowned file"); true })
     }
 
     @Test fun concurrentEnqueuesAndPruningPreserveEveryUnacknowledgedId() {

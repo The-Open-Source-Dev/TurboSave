@@ -24,6 +24,10 @@ void main() {
   test('clip state round trips and rejects a malformed history value', () {
     const range = VideoClip(0, 10000);
     expect(VideoClip.fromJson(range.toJson())?.sameAs(range), isTrue);
+    expect(
+      range.sameAs(VideoClip(range.startMs, range.endMs, mode: 'accurate')),
+      isFalse,
+    );
     expect(VideoClip.fromJson(null), isNull);
     expect(VideoClip.fromJson(const VideoClip(10, 5).toJson()), isNull);
     expect(VideoClip.fromJson(const VideoClip(0, 120001).toJson()), isNull);

@@ -250,6 +250,7 @@ void main() {
     (tester) async {
       await provider.fetchVideoMetadata(source);
       await provider.startDownload(rightsConfirmed: true);
+      await provider.fetchVideoMetadata('https://example.com/other.mp4');
       await provider.startDownload(rightsConfirmed: true);
       final normal = native;
       native = (call) async {

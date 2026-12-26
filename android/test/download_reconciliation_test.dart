@@ -59,6 +59,7 @@ void main() {
           await provider.ready;
           await provider.fetchVideoMetadata(source);
           await provider.startDownload(rightsConfirmed: true);
+          await provider.fetchVideoMetadata('https://example.com/other.mp4');
           await provider.startDownload(rightsConfirmed: true);
           await tester.pump(const Duration(seconds: 2));
           await tester.pump();
@@ -131,6 +132,7 @@ void main() {
         await provider.ready;
         await provider.fetchVideoMetadata(source);
         await provider.startDownload(rightsConfirmed: true);
+        await provider.fetchVideoMetadata('https://example.com/other.mp4');
         await provider.startDownload(rightsConfirmed: true);
         await tester.pump(const Duration(seconds: 2));
         await tester.pump();

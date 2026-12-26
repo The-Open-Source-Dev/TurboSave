@@ -504,8 +504,8 @@ $('#youtube-remember').addEventListener('click',()=>accountAction('youtube',asyn
   $('#youtube-dialog').close();
   notify('YouTube session saved on this PC.');
 }));
-function update(value){const wasSettingUp=state&&(state.initializing||state.maintenance||!state.ready),previousDefault=state?.downloadsDir;state={...state,...value};
-  for(const c of Object.values(composers)){if(c.directory===previousDefault&&!c.media)c.directory=state.downloadsDir;c.sync();}
+function update(value){const wasSettingUp=state&&(state.initializing||state.maintenance||!state.ready);state={...state,...value};
+  for(const c of Object.values(composers))c.sync();
   $('#settings-folder').textContent=state.downloadsDir;$('#engine-status').textContent=state.maintenance?'UPDATING':state.ready?'READY':state.initializing?'CHECKING…':'NEEDS ATTENTION';$('#version').textContent=state.version?'· '+state.version:'';
   const p=state.settings||{};applyTheme(p.theme||'system');$('#download-profile').value=p.downloadProfile||'fast';$('#speed-limit').value=String(p.speedLimit||0);$('#daily-engine-checks').checked=p.dailyEngineChecks!==false;$('#minimize-tray').checked=p.minimizeToTray===true;$('#completion-notifications').checked=p.notifications===true;
   const settingUp=!state.initializing&&(!state.ready&&!state.maintenance||Boolean(state.bootError)||Boolean(state.toolStatus&&!state.onboardingComplete));
@@ -516,7 +516,7 @@ function update(value){const wasSettingUp=state&&(state.initializing||state.main
   renderJobs();renderDrafts();renderWelcome();renderPlaylistGroups();renderUpdates();renderAccounts();playlistSelection();syncClipper();$('#playlist-folder').textContent=playlistState.directory||state.downloadsDir||'';$('#playlist-fetch').disabled=playlistState.busy||!state.ready||!state.onboardingComplete;
 }
 window.turbo.subscribe(update);window.turbo.state().then(update).catch(error=>message(error.message,true));
-document.addEventListener('keydown',event=>{if($('#welcome').open||$('#guide-dialog').open)return;if(event.ctrlKey&&event.key.toLowerCase()==='l'){event.preventDefault();view(workflow);const input=workflow==='playlists'?$('#playlist-url'):composers[workflow].q('source-url');input.focus();input.select();}if(event.ctrlKey&&event.key.toLowerCase()==='j'){event.preventDefault();view('activity');}});
+document.addEventListener('keydown',event=>{if($('dialog[open]'))return;if(event.ctrlKey&&event.key.toLowerCase()==='l'){event.preventDefault();view(workflow);const input=workflow==='playlists'?$('#playlist-url'):composers[workflow].q('source-url');input.focus();input.select();}if(event.ctrlKey&&event.key.toLowerCase()==='j'){event.preventDefault();view('activity');}});
 for(const id of ['history-search','history-status','history-kind'])$('#'+id).addEventListener(id==='history-search'?'input':'change',renderJobs);
 for(const [id,key,type]of [['theme','theme','value'],['download-profile','downloadProfile','value'],['speed-limit','speedLimit','number'],['daily-engine-checks','dailyEngineChecks','checked'],['minimize-tray','minimizeToTray','checked'],['completion-notifications','notifications','checked']])$('#'+id).addEventListener('change',()=>action(()=>window.turbo.settings({[key]:type==='number'?Number($('#'+id).value):$('#'+id)[type]})));
 async function updateAction(control,statusId,work){

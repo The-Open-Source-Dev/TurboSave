@@ -98,6 +98,16 @@ private class ClipSource(
     @Synchronized override fun close() { blocks.clear() }
 }
 
+internal fun clipBufferCapacity(videoMax: Int?, audioMax: Int?): Int =
+    maxOf(videoMax?.takeIf { it > 0 } ?: 16 * 1024 * 1024, audioMax?.takeIf { it > 0 } ?: 1024 * 1024)
+        .coerceIn(64 * 1024, 16 * 1024 * 1024)
+
+internal enum class ClipPhase(private val timeoutMillis: Long) {
+    SOURCE(5 * 60_000L), ENCODE(8 * 60_000L), TRANSFER(5 * 60_000L);
+
+    fun budget(clock: () -> Long = System::nanoTime) = NetworkBudget(timeoutMillis, clock)
+}
+
 internal fun writeVideoClip(
     output: File, url: String, rules: LinkRules, headers: Map<String, String>, clip: VideoClip,
     budget: NetworkBudget, checkActive: () -> Unit,
@@ -127,7 +137,9 @@ internal fun writeVideoClip(
         try {
             val outputTracks = mapOf(video.key to muxer.addTrack(video.value), audio.key to muxer.addTrack(audio.value))
             muxer.start()
-            val buffer = ByteBuffer.allocateDirect(16 * 1024 * 1024)
+            fun maxInputSize(format: MediaFormat): Int? =
+                if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else null
+            val buffer = ByteBuffer.allocateDirect(clipBufferCapacity(maxInputSize(video.value), maxInputSize(audio.value)))
             val info = MediaCodec.BufferInfo()
             val written = mutableSetOf<Int>()
             val ended = mutableSetOf<Int>()

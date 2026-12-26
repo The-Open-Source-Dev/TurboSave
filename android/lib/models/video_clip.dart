@@ -44,7 +44,10 @@ class VideoClip {
   }
 
   bool sameAs(VideoClip? other) =>
-      other != null && other.startMs == startMs && other.endMs == endMs;
+      other != null &&
+      other.startMs == startMs &&
+      other.endMs == endMs &&
+      other.mode == mode;
   String get label =>
       'Clip · ${clipTimestamp(startMs)}–${clipTimestamp(endMs)} · ${mode == 'accurate' ? 'Accurate' : 'Fast'} Trim';
 }

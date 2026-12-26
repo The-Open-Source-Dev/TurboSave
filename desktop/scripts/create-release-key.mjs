@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {generateKeyPairSync} from 'node:crypto';import {execFileSync} from 'node:child_process';
-import {mkdir,writeFile} from 'node:fs/promises';import path from 'node:path';import {fileURLToPath} from 'node:url';
+import {mkdir,realpath,writeFile} from 'node:fs/promises';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {windowsSystemTool} from '../src/system-tools.mjs';
-const directory=process.env.TURBOSAVE_RELEASE_KEY_DIRECTORY,id=process.env.TURBOSAVE_RELEASE_KEY_ID,root=fileURLToPath(new URL('..',import.meta.url));
-if(!directory||!path.isAbsolute(directory)||!id||!/^[\w.-]{1,80}$/.test(id)||!path.relative(root,directory).startsWith('..'+path.sep))throw Error('Choose a new key directory outside this repository and a key ID. See SIGNING.md.');
+import {outsideDirectory} from './publisher-settings.mjs';
+const requested=process.env.TURBOSAVE_RELEASE_KEY_DIRECTORY,id=process.env.TURBOSAVE_RELEASE_KEY_ID;
+if(!requested||!path.isAbsolute(requested)||!id||!/^[\w.-]{1,80}$/.test(id))throw Error('Choose a new key directory outside this repository and a key ID. See SIGNING.md.');
+const root=await realpath(fileURLToPath(new URL('../..',import.meta.url)));
+const directory=path.join(await realpath(path.dirname(path.resolve(requested))),path.basename(path.resolve(requested)));
+if(!outsideDirectory(root,directory))throw Error('Choose a new key directory outside this repository. See SIGNING.md.');
 await mkdir(directory,{mode:0o700});
 if(process.platform==='win32'){
   const sid=execFileSync(windowsSystemTool('powershell'),['-NoProfile','-NonInteractive','-Command','[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],{encoding:'utf8',windowsHide:true}).trim();

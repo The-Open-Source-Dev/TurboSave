@@ -164,6 +164,12 @@ internal fun openPublicHttp(
     throw last ?: IllegalStateException("No public connection was available.")
 }
 
+internal fun publicRedirectHeaders(from: URI, to: URI, headers: Map<String, String>): Map<String, String> {
+    fun port(uri: URI) = if (uri.port == -1) 443 else uri.port
+    if (from.scheme.equals(to.scheme, true) && from.host.equals(to.host, true) && port(from) == port(to)) return headers
+    return headers.filterKeys { it.lowercase() !in setOf("cookie", "authorization", "referer") }
+}
+
 internal fun followPublicHttp(
     value: String, rules: LinkRules, headers: Map<String, String>, budget: NetworkBudget,
     open: (URI, LinkRules, Map<String, String>, NetworkBudget) -> PublicHttpResponse = ::openPublicHttp,
@@ -176,7 +182,7 @@ internal fun followPublicHttp(
         val location = response.headers["location"]
         response.close()
         val next = rules.validate(uri.resolve(location ?: error("Invalid redirect.")).toString(), budget)
-        if (!uri.host.equals(next.host, true)) forwarded = forwarded.filterKeys { it.lowercase() !in setOf("cookie", "authorization", "referer") }
+        forwarded = publicRedirectHeaders(uri, next, forwarded)
         uri = next
     }
     error("Too many redirects.")

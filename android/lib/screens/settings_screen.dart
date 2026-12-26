@@ -215,14 +215,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
-    await provider.clearPrivateRecords();
+    if (confirmed != true || !context.mounted) return;
+    var message = 'Local history cleared. Saved files were kept.';
+    try {
+      await provider.clearPrivateRecords();
+    } catch (_) {
+      message =
+          'Could not clear local records. Check device storage and try again.';
+    }
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Local history cleared. Saved files were kept.'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 

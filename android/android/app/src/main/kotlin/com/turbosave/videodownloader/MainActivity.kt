@@ -295,9 +295,7 @@ class MainActivity : FlutterActivity() {
                 if (code in listOf(301, 302, 303, 307, 308)) {
                     val next = response.headers["location"] ?: error("The source returned an invalid redirect.")
                     val destination = rules.validate(uri.resolve(next).toString(), budget)
-                    if (!uri.host.equals(destination.host, ignoreCase = true)) {
-                        requestHeaders = requestHeaders.filterKeys { it != "cookie" }
-                    }
+                    requestHeaders = publicRedirectHeaders(uri, destination, requestHeaders)
                     uri = destination
                 } else {
                     require(code == 200 || code == 206) { mediaStatusError(code) }

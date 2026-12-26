@@ -172,6 +172,7 @@ void main() {
     'cancelling one task does not delay another task reaching Library',
     (tester) async {
       final cancelledTask = provider.activeTasks.single;
+      await provider.fetchVideoMetadata('https://example.com/other.mp4');
       expect(await provider.startDownload(rightsConfirmed: true), isTrue);
       final query = Completer<Object?>();
       final cancel = Completer<Object?>();

@@ -35,7 +35,9 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci --ignore-scripts
-      - run: npm run security:secrets
+      - name: Scan the entire repository for credentials
+        working-directory: .
+        run: node desktop/scripts/scan-secrets.mjs
       - run: npm audit --audit-level=high
       - name: Prepare and verify Windows integration tools
         run: npm run tools:prepare
@@ -106,7 +108,7 @@ jobs:
   android:
     name: Flutter and native JVM tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: android
@@ -156,6 +158,15 @@ jobs:
               exit 1
             fi
             sleep "$((30 * attempt))"
+          done
+      - name: Verify release APKs with R8 and resource shrinking
+        working-directory: android/android
+        shell: bash
+        run: |
+          bash gradlew --no-daemon --console=plain :app:assembleRestrictedRelease :app:assembleUnrestrictedRelease
+          for flavor in restricted unrestricted; do
+            test -s "../build/app/outputs/mapping/${flavor}Release/mapping.txt"
+            find "../build/app/outputs/apk/$flavor/release" -maxdepth 1 -name '*.apk' -size +0c -print -quit | grep -q .
           done
 
   extractor:

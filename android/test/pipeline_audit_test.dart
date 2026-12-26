@@ -299,12 +299,12 @@ void main() {
       final p = await provider();
       await p.fetchVideoMetadata(page);
       expect(p.recentLinks, isEmpty);
-      p.toggleHistory(true);
+      await p.toggleHistory(true);
       await p.fetchVideoMetadata('$page?token=sample');
       expect(p.recentLinks, isEmpty);
       await p.fetchVideoMetadata(page);
       expect(p.recentLinks, [page]);
-      p.toggleHistory(false);
+      await p.toggleHistory(false);
       expect(p.recentLinks, isEmpty);
     },
   );
