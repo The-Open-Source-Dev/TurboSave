@@ -1,8 +1,8 @@
 # TurboSave Android
 
-Flutter Android app with local yt-dlp/Python extraction and Android-managed downloads. Current source version: **1.5.7+17**.
+Flutter Android app with local yt-dlp/Python extraction and Android-managed downloads. Current source version **1.5.8+18**.
 
-Get the signed Restricted or Open APK for ARM32 and ARM64 from [GitHub Releases](https://github.com/The-Open-Source-Dev/TurboSave/releases). Open 1.5.7 installs over the signed Open 1.5.6 APK. The last published Restricted APK is 1.5.6. Older copies signed with a different key need a fresh install.
+Get the signed Restricted or Open APK for ARM32 and ARM64. Install the same edition to update an existing copy from GitHub. Copies signed with a different key need a fresh install. [Android 1.5.8 release](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.8)
 
 From 1.5.6 onward, open **Settings → About → Check for updates**. TurboSave checks GitHub when you tap the button. If a newer build for your edition is available, tap **Download APK**, open the downloaded file, and confirm the update in Android. The download stays in the browser and Android verifies the APK before installation. See [release readiness](RELEASE_READINESS.md) for device testing.
 

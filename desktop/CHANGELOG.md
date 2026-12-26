@@ -1,5 +1,13 @@
 # Changes
 
+## 0.8.3
+
+- Give active downloads a fresh 10-minute inactivity window on progress.
+- Stream installer and tool updates to disk with SHA-256 verification. Preserve verified tools and local records when updates or saves fail.
+- Apply playlist quality limits to the shorter edge of portrait and landscape videos.
+- Verify the saved file’s media and dimensions, retain resumable work when sign-in is needed, and prevent global shortcuts from opening another view over a dialog.
+- Reject plaintext forwarding in the download proxy and verify packages that install their tools on demand.
+
 ## 0.8.2
 
 - Remove superseded engine files and reclaim space from abandoned app-managed engine folders.
