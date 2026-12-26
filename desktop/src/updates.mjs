@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import https from 'node:https';import {createHash} from 'node:crypto';import {publicTarget} from './media.mjs';
-import {open,readFile,writeFile} from 'node:fs/promises';import path from 'node:path';
+import https from 'node:https';import {publicTarget} from './media.mjs';
+import {mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises';import path from 'node:path';
 import manifest from '../build-resources/engines-manifest.json' with {type:'json'};
 import releaseTrust from '../build-resources/update-trust.json' with {type:'json'};
-import {verifyInstaller,verifyRelease} from './release-auth.mjs';
+import {verifyInstallerIdentity,verifyRelease} from './release-auth.mjs';
+import {artifactSource,transferArtifact} from './update-artifact.mjs';
 const hosts=new Set(['api.github.com','github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','nodejs.org']);
 export const desktopRepo='The-Open-Source-Dev/TurboSave';
-const {yt,ff,node}=manifest.publishers;
 const day=24*60*60_000;
 const fresh=checkedAt=>Number.isFinite(checkedAt)&&Date.now()-checkedAt>=0&&Date.now()-checkedAt<day;
-const setupTools=[['yt-dlp',yt],['ffmpeg',ff],['node',node]];
 function missingVersion(reported){
   const version=reported?.match(/(?:^|version )v?(\d+(?:\.\d+){1,3})/)?.[1];
   return !version;
@@ -36,7 +35,7 @@ export function desktopRelease(releases,current){
   }
   return best||{kind:'app',current,available:false,message:'No newer installable Windows release is published yet. Source-only and Android releases are excluded.'};
 }
-export async function githubBytes(value,{limit=2_000_000,signal=AbortSignal.timeout(20_000),onProgress,onLink}={}){
+async function githubResponse(value,{limit,signal}){
   for(let hop=0;hop<5;hop++){
     const parsed=new URL(value);if(parsed.protocol!=='https:'||!hosts.has(parsed.hostname)||parsed.username||parsed.password||parsed.port)throw Error('Update host is not trusted.');
     signal.throwIfAborted();let onAbort;
@@ -48,11 +47,25 @@ export async function githubBytes(value,{limit=2_000_000,signal=AbortSignal.time
         if(response.statusCode!==200){response.destroy();reject(Error(`Update service returned HTTP ${response.statusCode}. Check the repository, connection or GitHub rate limit.`));return;}
         const total=Number(response.headers['content-length']);
         if(total>limit){response.destroy();reject(Error('Update response is too large.'));return;}
-        let size=0;const chunks=[];response.on('data',chunk=>{size+=chunk.length;if(size>limit){response.destroy();reject(Error('Update response is too large.'));}else{chunks.push(chunk);onProgress?.(size,total);}});
-        response.on('end',()=>resolve({bytes:Buffer.concat(chunks),link:response.headers.link}));response.on('aborted',()=>reject(Error('Update download was interrupted.')));
+        resolve({response,total});
       });request.on('error',reject);request.end();
-    });if(result.bytes){onLink?.(result.link);return result.bytes;}value=result.redirect;
+    });if(result.response)return result;value=result.redirect;
   }throw Error('Too many update redirects.');
+}
+export async function githubBytes(value,{limit=2_000_000,signal=AbortSignal.timeout(20_000),onLink}={}){
+  const {response}=await githubResponse(value,{limit,signal});
+  let size=0;const chunks=[];
+  for await(const chunk of response){
+    size+=chunk.length;
+    if(size>limit)throw Error('Update response is too large.');
+    chunks.push(chunk);
+  }
+  onLink?.(response.headers.link);
+  return Buffer.concat(chunks,size);
+}
+async function githubFile(value,destination,{limit,signal,onProgress}){
+  const {response,total}=await githubResponse(value,{limit,signal});
+  return transferArtifact(response,destination,{limit,signal,total,onProgress});
 }
 export function checksumFor(text,name){const line=String(text).split(/\r?\n/).find(line=>new RegExp(`^[a-fA-F0-9]{64}\\s+\\*?${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}$`).test(line.trim()));if(!line)throw Error('The official release has no matching SHA-256 checksum.');return line.trim().slice(0,64).toLowerCase();}
 export async function launchAppInstaller(installer,spawnProcess=spawn){
@@ -62,7 +75,10 @@ export async function launchAppInstaller(installer,spawnProcess=spawn){
 }
 
 export class UpdateService{
-  constructor({engine,appVersion,read=githubBytes,trust=releaseTrust,canInstallApp=false}){this.engine=engine;this.appVersion=appVersion;this.read=read;this.trust=trust;this.canInstallApp=canInstallApp;this.busy=false;}
+  constructor({engine,appVersion,read=githubBytes,download=githubFile,trust=releaseTrust,canInstallApp=false,publishers=manifest.publishers}){
+    this.engine=engine;this.appVersion=appVersion;this.read=read;this.download=download;this.trust=trust;this.canInstallApp=canInstallApp;this.busy=false;
+    this.setupTools=[['yt-dlp',publishers.yt],['ffmpeg',publishers.ff],['node',publishers.node]];
+  }
   async signedInstaller(info){
     if(!this.trust.keys?.length)throw Error('This build has no trusted app update key.');
     if(!info.available)throw Error(info.message);
@@ -76,14 +92,17 @@ export class UpdateService{
     if(!asset)throw Error('This release has no signed installer.');
     return {base,asset};
   }
-  async downloadInstaller(info){
+  async downloadInstaller(info,directory){
     const {base,asset}=await this.signedInstaller(info);
-    const bytes=await this.read(base+asset.name,{limit:asset.bytes,signal:AbortSignal.timeout(900_000)});
-    verifyInstaller(bytes,asset);
-    // Recheck release validity after a potentially slow download.
-    const current=await this.signedInstaller(info);
-    verifyInstaller(bytes,current.asset);
-    return {name:asset.name,bytes};
+    const installer=path.join(directory,asset.name);
+    const file=await this.download(base+asset.name,installer,{limit:asset.bytes,signal:AbortSignal.timeout(900_000)});
+    try{
+      verifyInstallerIdentity(file,asset);
+      // Recheck release validity after a potentially slow download.
+      const current=await this.signedInstaller(info);
+      verifyInstallerIdentity(file,current.asset);
+      return installer;
+    }catch(error){await rm(installer,{force:true});throw error;}
   }
   async checkApp(force){
     if(this.appCheckTask)return this.appCheckTask;
@@ -227,14 +246,32 @@ export class UpdateService{
     if(kind==='yt-dlp'){
       const base=`https://github.com/yt-dlp/yt-dlp/releases/download/${encodeURIComponent(info.tag)}/`;
       const expected=checksumFor((await this.read(base+'SHA2-256SUMS')).toString('utf8'),'yt-dlp.exe');
-      const bytes=await this.read(base+'yt-dlp.exe',{limit:80_000_000,signal:AbortSignal.timeout(120_000)});
-      if(createHash('sha256').update(bytes).digest('hex')!==expected||bytes.toString('ascii',0,2)!=='MZ')throw Error('Downloader verification failed. The current engine was kept.');
-      await this.engine.installDownloader(bytes,info.latest,expected);
+      await this.stageTool('yt-dlp',{url:base+'yt-dlp.exe',version:info.latest,sha256:expected},{timeout:120_000});
     }else{
-      const bytes=await this.read(info.url,{limit:300_000_000,signal:AbortSignal.timeout(300_000)});
-      await this.engine.toolStore.install(kind,bytes,{version:info.latest,sha256:info.sha256});
+      await this.stageTool(kind,{url:info.url,version:info.latest,sha256:info.sha256},{timeout:300_000});
     }
     return {...info,installed:true,message:`Verified ${kind} ${info.latest} is ready.`};
+  }
+  async stageTool(kind,record,{offlineDirectory,timeout,onProgress,onVerify}){
+    const folder=await mkdtemp(path.join(this.engine.stateDir,'tool-download-'));
+    const destination=path.join(folder,'artifact.part');
+    const limit=kind==='yt-dlp'?80_000_000:300_000_000;
+    const signal=AbortSignal.timeout(timeout);
+    try{
+      let file;
+      if(offlineDirectory){
+        const name=path.posix.basename(new URL(record.url).pathname);
+        const source=path.join(offlineDirectory,name);
+        const details=await stat(source);
+        if(!details.isFile()||details.size<1||details.size>limit)throw Error('Invalid offline tool file.');
+        file=await transferArtifact(artifactSource(source),destination,{limit,signal});
+      }else file=await this.download(record.url,destination,{limit,signal,onProgress});
+      onVerify?.();
+      if(file.sha256!==record.sha256||kind==='yt-dlp'&&file.magic!=='MZ')
+        throw Error(kind==='yt-dlp'?'Downloader verification failed. The current engine was kept.':'Tool archive verification failed.');
+      if(kind==='yt-dlp')await this.engine.installDownloader(destination,record.version,record.sha256);
+      else await this.engine.toolStore.install(kind,destination,record);
+    }finally{await rm(folder,{recursive:true,force:true,maxRetries:3,retryDelay:100});}
   }
   async repair({offlineDirectory}={}){
     if(this.repairing||this.engine.initializing||this.engine.closing||!this.engine.versions)return;
@@ -245,17 +282,19 @@ export class UpdateService{
     engine.ready=false;
     let current;
     try{
-      for(const [kind,record] of setupTools){
+      for(const [kind,record] of this.setupTools){
         if(!missingVersion(engine.versions[kind])&&!(kind==='ffmpeg'&&missingVersion(engine.versions.ffprobe)))continue;
         current=kind;
         engine.toolStatus=`${offlineDirectory?'Reading':'Downloading'} and verifying ${kind} ${record.version}…`;
         engine.changed();
         const label=`${kind} ${record.version}`;
         let lastUpdate=0;
-        const limit=kind==='yt-dlp'?80_000_000:300_000_000;
-        const bytes=offlineDirectory?await readOfflineTool(offlineDirectory,record,limit):await this.read(record.url,{
-          limit,
-          signal:AbortSignal.timeout(900_000),
+        await this.stageTool(kind,record,{
+          offlineDirectory,timeout:900_000,
+          onVerify(){
+            engine.toolStatus=`Verifying ${label}…`;
+            engine.changed();
+          },
           onProgress(received,total){
             if(Date.now()-lastUpdate<1_000)return;
             lastUpdate=Date.now();
@@ -264,14 +303,6 @@ export class UpdateService{
             engine.changed();
           }
         });
-        engine.toolStatus=`Verifying ${label}…`;
-        engine.changed();
-        if(kind==='yt-dlp'){
-          if(bytes.toString('ascii',0,2)!=='MZ')throw Error('Invalid Windows downloader.');
-          await engine.installDownloader(bytes,record.version,record.sha256);
-        }else{
-          await engine.toolStore.install(kind,bytes,record);
-        }
       }
       engine.ready=!engine.closing;
       engine.engineUpdateWarning=null;
@@ -298,22 +329,4 @@ export class UpdateService{
   async installDownloader(){
     return this.installTool('yt-dlp');
   }
-}
-
-async function readOfflineTool(directory,record,limit){
-  const name=path.posix.basename(new URL(record.url).pathname);
-  const file=await open(path.join(directory,name),'r');
-  try{
-    const stat=await file.stat();
-    if(!stat.isFile()||stat.size<1||stat.size>limit)throw Error('Invalid offline tool file.');
-    const bytes=Buffer.alloc(stat.size);
-    let offset=0;
-    while(offset<bytes.length){
-      const {bytesRead}=await file.read(bytes,offset,bytes.length-offset,offset);
-      if(!bytesRead)throw Error('The offline tool file ended early.');
-      offset+=bytesRead;
-    }
-    if(createHash('sha256').update(bytes).digest('hex')!==record.sha256)throw Error('Offline tool checksum mismatch.');
-    return bytes;
-  }finally{await file.close();}
 }

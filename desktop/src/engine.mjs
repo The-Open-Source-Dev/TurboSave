@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { EventEmitter } from 'node:events';
 import { spawn, execFile } from 'node:child_process';
-import { randomUUID,createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, readdir, stat, lstat,statfs, copyFile, link, rm, mkdtemp, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -19,11 +19,13 @@ import {ToolVerifier,engineNames} from './tool-verifier.mjs';
 import {windowsSystemTool,isSystemTool} from './system-tools.mjs';
 import {youtubeSource,instagramSource,sessionRequired} from './youtube-session.mjs';
 import {readRecoverableJson} from './recoverable-json.mjs';
+import {artifactSource,transferArtifact} from './update-artifact.mjs';
 import engineManifest from '../build-resources/engines-manifest.json' with {type:'json'};
 const unfinished = status => ['draft','queued','refreshing','downloading','processing','duplicate','paused','interrupted'].includes(status);
 const stopped=job=>['cancelled','paused','interrupted'].includes(job.status);
 // A fresh Windows yt-dlp executable has to unpack its embedded Python runtime first.
 const downloaderVersionTimeout=60_000;
+const downloadInactivityTimeout=10*60_000;
 export const defaultSettings={speedLimit:0,downloadProfile:'fast',theme:'system',dailyEngineChecks:true,minimizeToTray:false,notifications:false};
 
 const isCarouselId=id=>typeof id==='string'&&/^[\w-]{1,128}$/.test(id);
@@ -99,11 +101,23 @@ export class LocalEngine extends EventEmitter {
     }
     await this.pruneDownloaders();
   }
-  async installDownloader(bytes,version,sha256){
-    if(!/^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?$/.test(version)||createHash('sha256').update(bytes).digest('hex')!==sha256)throw Error('Invalid engine update.');
+  async installDownloader(source,version,sha256){
+    if(!/^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?$/.test(version))throw Error('Invalid engine update.');
     const dir=await engineDirectory(this.stateDir,'engine-updates',true);const file=path.join(dir,`yt-dlp-${version}.exe`);
-    try{await writeFile(file,bytes,{flag:'wx',mode:0o700});}catch(error){if(error.code!=='EEXIST')throw Error('This engine version could not be saved safely.');const existing=await lstat(file);if(!existing.isFile()||existing.isSymbolicLink()||existing.size>80_000_000)throw Error('The saved engine file is invalid.');if(createHash('sha256').update(await readFile(file)).digest('hex')!==sha256){await rename(file,file+'.rejected-'+randomUUID());await writeFile(file,bytes,{flag:'wx',mode:0o700});}}
-    this.verifier.register(file,sha256,{size:bytes.length});await this.verifier.verify(file);
+    const staged=file+'.'+randomUUID()+'.part',limit=80_000_000;
+    let artifact;
+    try{
+      artifact=await transferArtifact(artifactSource(source),staged,{limit});
+      if(artifact.sha256!==sha256||artifact.magic!=='MZ')throw Error('Invalid engine update.');
+      const existing=await lstat(file).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+      if(existing&&(!existing.isFile()||existing.isSymbolicLink()||existing.size>limit))throw Error('The saved engine file is invalid.');
+      const previous=existing?.size===artifact.bytes?await transferArtifact(artifactSource(file),null,{limit}):null;
+      if(previous?.sha256!==sha256){
+        if(existing)await rename(file,file+'.rejected-'+randomUUID());
+        await rename(staged,file);
+      }
+    }finally{await rm(staged,{force:true});}
+    this.verifier.register(file,sha256,{size:artifact.bytes});await this.verifier.verify(file);
     const actual=(await this.run(file,['--ignore-config','--version'],{timeout:downloaderVersionTimeout})).trim().split(/\r?\n/)[0];if(actual!==version)throw Error('The downloaded engine reported a different version.');
     const record=path.join(this.stateDir,'engine-update.json');await writeFile(record+'.tmp',JSON.stringify({enabled:true,version,sha256}),{mode:0o600});await rename(record+'.tmp',record);
     this.ytOverride=file;this.versions['yt-dlp']=version;this.engineUpdateWarning=null;
@@ -265,7 +279,7 @@ export class LocalEngine extends EventEmitter {
     }
     return invoke(null);
   }
-  async runVerified(binary,args,{timeout=60_000,onLine,onSpawn,asBuffer=false}={}) {
+  async runVerified(binary,args,{timeout=60_000,inactivityTimeout,onLine,onSpawn,asBuffer=false}={}) {
     if(!path.isAbsolute(binary))throw Error('An absolute executable path is required.');
     if(!isSystemTool(binary)){
       await this.verifier.verify(binary);
@@ -282,14 +296,19 @@ export class LocalEngine extends EventEmitter {
       const fail=error=>{if(!failure){failure=error;this.kill(child);}};
       const timer=setTimeout(()=>{
         const action=fetchMetadata?'Fetching source metadata':downloader&&args.at(-2)==='--'?'Downloading the media':'The local tool';
-        const error=new Error(action+' timed out. Try again.');
+        const error=new Error(inactivityTimeout?'The download stalled. Try again.':action+' timed out. Try again.');
         error.retryable=true;fail(error);
-      },timeout);
+      },inactivityTimeout??timeout);
       if(!asBuffer)child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');onSpawn?.(child);
       child.stdout.on('data',chunk=>{
-        if(failure)return;bytes+=Buffer.byteLength(chunk);if(bytes>12_000_000){fail(new Error('The source returned too much metadata.'));return;}
+        if(failure)return;
+        bytes=onLine&&!asBuffer?Buffer.byteLength(pending)+Buffer.byteLength(chunk):bytes+Buffer.byteLength(chunk);
+        if(bytes>12_000_000){fail(new Error('The source returned too much metadata.'));return;}
         if(asBuffer)buffers.push(chunk);
-        else if(onLine){pending+=chunk; const lines=pending.split(/\r?\n/);pending=lines.pop();lines.forEach(onLine);}
+        else if(onLine){
+          const lines=(pending+chunk).split(/\r?\n/);pending=lines.pop();
+          for(const line of lines)if(onLine(line)===true&&inactivityTimeout)timer.refresh();
+        }
         else output+=chunk;
       });
       child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-12_000);});
@@ -545,9 +564,13 @@ export class LocalEngine extends EventEmitter {
         if(job.format.mode==='mp3')args.push('--extract-audio','--audio-format','mp3','--audio-quality','192K');
       }
       args.push('--',job.source);
-      const transferStarted=Date.now();await this.run(this.tool('yt-dlp'),args,{timeout:60*60_000,carouselEntryId:job.carousel?.id,onSpawn:child=>{if(this.active?.job.id===job.id)this.active.child=child;if(stopped(job))this.kill(child);},
+      const transferStarted=Date.now();await this.run(this.tool('yt-dlp'),args,{inactivityTimeout:downloadInactivityTimeout,carouselEntryId:job.carousel?.id,onSpawn:child=>{if(this.active?.job.id===job.id)this.active.child=child;if(stopped(job))this.kill(child);},
         onLine:line=>{if(stopped(job)||!line.startsWith('TS_PROGRESS:'))return;
-          try {updateTransfer(job,JSON.parse(line.slice(12)),transfer);this.changed();}catch{}}});
+          try {
+            const progress=JSON.parse(line.slice(12));
+            if(!['downloading','finished'].includes(progress?.status))return false;
+            updateTransfer(job,progress,transfer);this.changed();return true;
+          }catch{return false;}}});
       job.transferAndMergeMs=Date.now()-transferStarted;if(stopped(job))return;
       job.status='processing';job.progress=99;job.speed=null;job.eta=null;job.message='Verifying the finished file…';this.changed();
       const expected=`media.${job.format.extension}`;

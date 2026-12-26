@@ -8,7 +8,6 @@ internal class DownloadRecords(
 ) {
     private val owned = initialOwned.toMutableSet()
     private val unacknowledged = initialUnacknowledged.intersect(owned).toMutableSet()
-    private val verified = mutableMapOf<Long, Boolean>()
 
     @Synchronized fun contains(id: Long): Boolean = id in owned
 
@@ -24,12 +23,11 @@ internal class DownloadRecords(
     @Synchronized fun forget(id: Long) {
         owned.remove(id)
         unacknowledged.remove(id)
-        verified.remove(id)
         save()
     }
 
     @Synchronized fun verify(id: Long, inspect: () -> Boolean): Boolean =
-        id in owned && verified.getOrPut(id, inspect)
+        id in owned && inspect()
 
     @Synchronized fun requireUri(id: Long, uri: String, downloadedUri: (Long) -> String?) {
         require(id in owned) { "This download does not belong to this app." }
@@ -44,7 +42,6 @@ internal class DownloadRecords(
         if (acknowledged.isEmpty() && forgotten.isEmpty()) return
         unacknowledged.removeAll(acknowledged)
         owned.removeAll(forgotten)
-        verified.keys.removeAll(forgotten)
         save()
     }
 

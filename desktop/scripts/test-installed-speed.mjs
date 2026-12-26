@@ -7,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {extractFile} from '@electron/asar';
+import {windowsSystemTool} from '../src/system-tools.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const exe=path.join(process.env.LOCALAPPDATA,'Programs','TurboSave Desktop Self Test','TurboSave Desktop.exe');
 const metadata=JSON.parse(extractFile(path.join(path.dirname(exe),'resources','app.asar'),'package.json').toString('utf8'));
@@ -72,7 +73,7 @@ try{
   console.error(error.message);process.exitCode=1;
 }finally{
   // Only the test process tree started above is stopped; the user's normal instance is untouched.
-  if(child.pid&&child.exitCode===null){try{execFileSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});}catch{}}
+  if(child.pid&&child.exitCode===null){try{execFileSync(windowsSystemTool('taskkill'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});}catch{}}
   const temporary=path.resolve(os.tmpdir());
   for(const candidate of [run,profile]){
     if(!candidate)continue;const resolved=path.resolve(candidate);

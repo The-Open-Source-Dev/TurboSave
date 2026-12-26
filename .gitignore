@@ -19,6 +19,7 @@
 **/*.pem
 **/*.key
 **/key.properties
+**/release.properties
 **/local.properties
 **/_private-backups/
 **/_recovery/

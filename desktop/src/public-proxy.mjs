@@ -9,23 +9,10 @@ const authChallenge = 'Basic realm="TurboSave"';
 export async function startPublicProxy(validateUrl) {
   const sockets = new Set();
   const password=randomBytes(24).toString('hex'),authorization='Basic '+Buffer.from('turbosave:'+password).toString('base64');
-  const server = http.createServer(async (request, response) => {
-    // Extractors occasionally use HTTP. Validate/pin those addresses too.
-    try {
-      if(request.headers['proxy-authorization']!==authorization){response.writeHead(407,{'Proxy-Authenticate':authChallenge});response.end();return;}
-      const source = new URL(request.url);
-      if (source.protocol !== 'http:' || source.port || source.username || source.password || !['GET', 'HEAD'].includes(request.method)) throw new Error();
-      const target = await validateUrl(`https://${source.host}${source.pathname}${source.search}`);
-      const selected = target.addresses[0];
-      const headers={...request.headers,host:source.host};delete headers['proxy-authorization'];delete headers['proxy-connection'];delete headers.connection;
-      const upstream = http.request(source, { method: request.method, headers,
-        lookup(_h, options, callback) { options?.all ? callback(null, target.addresses) : callback(null, selected.address, selected.family); } }, reply => {
-        response.writeHead(reply.statusCode, reply.headers); reply.pipe(response);
-      });
-      upstream.setTimeout(15_000, () => upstream.destroy());
-      upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); response.end(); });
-      response.on('close', () => upstream.destroy()); upstream.end();
-    } catch { response.writeHead(403); response.end(); }
+  const server = http.createServer((request, response) => {
+    if(request.headers['proxy-authorization']!==authorization){response.writeHead(407,{'Proxy-Authenticate':authChallenge});response.end();return;}
+    // Only the authenticated HTTPS CONNECT path can open an upstream connection.
+    response.writeHead(403);response.end();
   });
   server.maxConnections=64;server.headersTimeout=10_000;server.requestTimeout=30_000;server.keepAliveTimeout=5000;
   server.on('clientError',(_error,socket)=>socket.destroy());

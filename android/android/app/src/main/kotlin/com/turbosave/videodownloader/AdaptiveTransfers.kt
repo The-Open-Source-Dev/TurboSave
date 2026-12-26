@@ -16,6 +16,9 @@ import java.nio.ByteBuffer
 
 internal data class PartState(val status: Int, val bytes: Long, val total: Long, val reason: Int = 0)
 
+internal fun completedPartBytes(part: PartState?): Long =
+    part?.let { maxOf(0, it.bytes, it.total) } ?: 0L
+
 internal fun samplePresentationTime(time: Long): Long {
     check(time >= 0) { "A media sample has a negative timestamp." }
     return time
@@ -80,7 +83,10 @@ internal class AdaptiveTransfers(private val context: Context, private val downl
         if (state["status"] != "merging") return state + ("id" to id) + ("uri" to null)
         return try {
             val uri = merge(id, record)
-            val bytes = (video?.total ?: 0) + (audio?.total ?: 0)
+            val bytes = try {
+                resolver.openFileDescriptor(uri, "r")?.use { it.statSize.takeIf { size -> size >= 0 } }
+            } catch (_: Exception) { null }
+                ?: (completedPartBytes(video) + completedPartBytes(audio))
             record.put("final", uri.toString()).put("bytes", bytes)
             save(id, record)
             // Only IDs in this record are removed; the finished MediaStore item is retained.

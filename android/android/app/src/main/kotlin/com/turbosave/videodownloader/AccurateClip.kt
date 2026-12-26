@@ -81,6 +81,11 @@ internal fun writeAccurateClip(
     }
 }
 
+internal fun requireClipDimensions(width: Int?, height: Int?): Pair<Int, Int> {
+    require(width != null && height != null && width > 0 && height > 0) { "The clip has no valid video dimensions." }
+    return width to height
+}
+
 private fun clipTrackDimensions(file: File): Pair<Int, Int> {
     val extractor = MediaExtractor()
     try {
@@ -89,7 +94,9 @@ private fun clipTrackDimensions(file: File): Pair<Int, Int> {
         require(tracks.any { it.getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm" }) { "Clip audio is missing." }
         val video = tracks.firstOrNull { it.getString(MediaFormat.KEY_MIME) == "video/avc" }
             ?: error("Clip video is missing.")
-        return video.getInteger(MediaFormat.KEY_WIDTH) to video.getInteger(MediaFormat.KEY_HEIGHT)
+        val width = if (video.containsKey(MediaFormat.KEY_WIDTH)) video.getInteger(MediaFormat.KEY_WIDTH) else null
+        val height = if (video.containsKey(MediaFormat.KEY_HEIGHT)) video.getInteger(MediaFormat.KEY_HEIGHT) else null
+        return requireClipDimensions(width, height)
     } finally {
         extractor.release()
     }

@@ -5,9 +5,9 @@ The original TurboSave Desktop code is GPL-3.0-only. Third-party projects retain
 | Component | Role | Upstream and license |
 | --- | --- | --- |
 | Electron 45.0.0 | Desktop runtime | https://github.com/electron/electron — MIT plus Chromium/Node and other notices included by Electron |
-| yt-dlp 2026.10.26 | Media extraction and download | [Publisher release](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.10.26) and [binary notices](https://github.com/yt-dlp/yt-dlp/blob/2026.10.26/THIRD_PARTY_LICENSES.txt). Unlicense source, GPLv3+ combined executable. Downloaded from publisher. |
-| FFmpeg / FFprobe 9.0.2 | Local merging, conversion and verification | [FFmpeg source](https://github.com/FFmpeg/FFmpeg/tree/946fcce07b), [Gyan release](https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2). GPL-enabled essentials ZIP with its license. Downloaded from publisher. |
-| Node.js 24.22.1 | JavaScript runtime for yt-dlp | [Node source and license](https://github.com/nodejs/node/tree/v24.22.1), [publisher distribution](https://nodejs.org/dist/v24.22.1/). MIT with third-party notices. Downloaded from publisher. |
+| yt-dlp 2026.12.06 | Media extraction and download | [Pinned source](https://github.com/yt-dlp/yt-dlp/tree/2026.12.06), [publisher release](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06) and [binary notices](https://github.com/yt-dlp/yt-dlp/blob/2026.12.06/THIRD_PARTY_LICENSES.txt). Unlicense source and GPLv3+ combined executable. |
+| FFmpeg / FFprobe 9.1 | Local merging, conversion and verification | [Gyan publisher release](https://github.com/GyanD/codexffmpeg/releases/tag/9.1). The GPL-enabled essentials ZIP includes the build’s license and source information. |
+| Node.js v24.24.0 | JavaScript runtime for yt-dlp | [Upstream repository](https://github.com/nodejs/node), [pinned source and license](https://github.com/nodejs/node/tree/v24.24.0) and [publisher distribution](https://nodejs.org/dist/v24.24.0/). MIT with third-party notices. |
 | electron-builder / NSIS | Build and installer tools | https://github.com/electron-userland/electron-builder — MIT; https://nsis.sourceforge.io/License |
 
 `engines.lock.json` records the exact downloader/runtime versions, checksums and publisher URLs. No external fonts, stock images or borrowed application artwork are used; the interface icon is original geometric artwork.

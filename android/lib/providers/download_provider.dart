@@ -23,7 +23,6 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   final List<DownloadTask> _completedTasks = [];
   final List<String> _recentLinks = [];
   Map<String, List<String>> _playlists = const {};
-  Future<void> _playlistWrite = Future.value();
   static const _playlistKey = 'audio_playlists_v1';
   SharedPreferences? _preferences;
   late final Future<void> ready;
@@ -118,7 +117,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     final folder = reset
         ? await AndroidDownloadService.resetDownloadFolder()
         : await AndroidDownloadService.chooseDownloadFolder();
-    if (folder == null) return;
+    if (_disposed || folder == null) return;
     _downloadFolder = folder;
     _notify();
   }
@@ -127,7 +126,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (!VideoParserService.isAndroid) return;
     try {
       final folder = await AndroidDownloadService.downloadFolder();
-      if (folder != null && folder != _downloadFolder) {
+      if (!_disposed && folder != null && folder != _downloadFolder) {
         _downloadFolder = folder;
         _notify();
       }
@@ -150,6 +149,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> fetchVideoMetadata(String url) async {
     await ready;
+    if (_disposed) return;
     final request = ++_inspection;
     _isExtracting = true;
     _errorMessage = null;
@@ -162,15 +162,24 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       _currentVideo = video;
       _selectedFormat = video.formats.first;
       if (_rememberHistory && Uri.parse(url).query.isEmpty) {
-        _recentLinks.remove(url);
-        _recentLinks.insert(0, url);
-        if (_recentLinks.length > 5) _recentLinks.removeLast();
-        await _preferences?.setStringList('recent_links_v2', _recentLinks);
+        await _serializeRecords(() async {
+          if (_disposed || request != _inspection || !_rememberHistory) return;
+          final recent = [
+            url,
+            ..._recentLinks.where((link) => link != url),
+          ].take(5).toList();
+          if (await _preferences!.setStringList('recent_links_v2', recent) &&
+              !_disposed) {
+            _recentLinks
+              ..clear()
+              ..addAll(recent);
+          }
+        });
       }
     } catch (error) {
-      if (request == _inspection) _errorMessage = _message(error);
+      if (!_disposed && request == _inspection) _errorMessage = _message(error);
     } finally {
-      if (request == _inspection) {
+      if (!_disposed && request == _inspection) {
         _isExtracting = false;
         _notify();
       }
@@ -293,12 +302,21 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       // Startup stays responsive; later saves wait for this cleanup in order.
       _pendingSave = _reconcileNativeRecords(_retainedNativeIds(), force: true);
     }
+    if (_disposed) return;
     _notify();
     if (VideoParserService.isAndroid) await _refreshDownloads();
     _updatePolling();
   }
 
   Future<void> _pendingSave = Future.value();
+  Future<void> _serializeRecords(Future<void> Function() write) {
+    final operation = _pendingSave
+        .catchError((Object _) {})
+        .then((_) => write());
+    _pendingSave = operation;
+    return operation;
+  }
+
   Set<int>? _nativeRetention = <int>{};
   List<int> _retainedNativeIds() => {
     for (final task in [..._completedTasks.take(libraryLimit), ..._activeTasks])
@@ -327,7 +345,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _persistTasks() {
-    _pendingSave = _pendingSave.catchError((Object _) {}).then((_) async {
+    return _serializeRecords(() async {
       final library = jsonEncode(
         _completedTasks.take(libraryLimit).map(_taskToJson).toList(),
       );
@@ -343,7 +361,6 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
       await _reconcileNativeRecords(retainedIds);
     });
-    return _pendingSave;
   }
 
   Future<void> _saveAfterTransferChange() async {
@@ -488,6 +505,8 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Permission is checked at the provider boundary, not only in the UI.
   Future<bool> startDownload({required bool rightsConfirmed}) async {
+    await ready;
+    if (_disposed) return false;
     final format = _selectedFormat;
     if (format == null) {
       _errorMessage = 'Choose a file to download.';
@@ -503,7 +522,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     VideoClip? clip,
   }) async {
     await ready;
-    if (_starting) return false;
+    if (_disposed || _starting) return false;
     final currentVideo = _currentVideo;
     final selected = requested.toSet().toList();
     if (!rightsConfirmed || currentVideo == null || selected.isEmpty) {
@@ -529,9 +548,8 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (_activeTasks.any(
       (task) =>
-          (clip == null
-              ? task.status == TaskStatus.failed && task.clip == null
-              : clip.sameAs(task.clip)) &&
+          _isLiveTask(task) &&
+          (clip == null ? task.clip == null : clip.sameAs(task.clip)) &&
           task.video.sourceUrl == currentVideo.sourceUrl &&
           selected.any((format) => format.id == task.format.id),
     )) {
@@ -557,6 +575,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
         final fresh = await VideoParserService.extractVideoInfo(
           video.sourceUrl,
         );
+        if (_disposed) return false;
         formats = [
           for (final requested in selected)
             fresh.formats.firstWhere(
@@ -640,6 +659,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (_disposed) return false;
       _notify();
       for (final task in tasks) {
+        if (_disposed) break;
         try {
           final id = await AndroidDownloadService.enqueue(
             task.format.downloadUrl!,
@@ -661,18 +681,19 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
         } catch (error) {
           task.status = TaskStatus.failed;
           task.error = _message(error);
-          _errorMessage = task.error;
+          if (!_disposed) _errorMessage = task.error;
         }
         await _persistTasks();
       }
       return accepted > 0;
     } catch (error) {
-      _errorMessage = _message(error);
+      final message = _message(error);
+      if (!_disposed) _errorMessage = message;
       for (final task in tasks.where(
         (task) => task.status == TaskStatus.enqueuing,
       )) {
         task.status = TaskStatus.failed;
-        task.error = _errorMessage;
+        task.error = message;
       }
       if (tasks.isNotEmpty) await _saveAfterTransferChange();
       return accepted > 0;
@@ -682,6 +703,14 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       _notify();
     }
   }
+
+  bool _isLiveTask(DownloadTask task) => switch (task.status) {
+    TaskStatus.enqueuing ||
+    TaskStatus.queued ||
+    TaskStatus.downloading ||
+    TaskStatus.paused => true,
+    TaskStatus.completed || TaskStatus.failed => false,
+  };
 
   Future<List<Map<String, dynamic>>> _queryDownloadSnapshots(
     List<int> ids,
@@ -839,6 +868,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       if (save) await _saveAfterTransferChange();
+      if (_disposed) return;
       final after = jsonEncode(
         _activeTasks
             .map(
@@ -868,6 +898,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> cancelTask(String id) async {
+    if (_disposed) return;
     final tasks = _activeTasks.where((task) => task.id == id);
     if (tasks.isEmpty) return;
     final task = tasks.first;
@@ -890,7 +921,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       _speeds.remove(task.nativeDownloadId);
       await _persistTasks();
     } catch (error) {
-      _errorMessage = _message(error);
+      if (!_disposed) _errorMessage = _message(error);
     } finally {
       _cancelling.remove(id);
       _updatePolling();
@@ -899,10 +930,20 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> retryTask(String id) async {
+    if (_disposed) return;
     final matches = _activeTasks.where((task) => task.id == id);
     if (matches.isEmpty) return;
     final task = matches.first;
     if (task.status != TaskStatus.failed ||
+        _activeTasks.any(
+          (other) =>
+              _isLiveTask(other) &&
+              other.video.sourceUrl == task.video.sourceUrl &&
+              other.format.id == task.format.id &&
+              (task.clip == null
+                  ? other.clip == null
+                  : task.clip!.sameAs(other.clip)),
+        ) ||
         _cancelling.contains(id) ||
         !_retrying.add(id))
       return;
@@ -916,6 +957,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       final fresh = isPage
           ? await VideoParserService.extractVideoInfo(task.video.sourceUrl)
           : task.video;
+      if (_disposed) return;
       final format = isPage
           ? fresh.formats.firstWhere(
               (candidate) => candidate.id == task.format.id,
@@ -972,7 +1014,7 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
       try {
         await _persistTasks();
       } catch (error) {
-        _errorMessage = _message(error);
+        if (!_disposed) _errorMessage = _message(error);
         await _saveAfterTransferChange();
       }
       try {
@@ -981,9 +1023,10 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
         /* Keep tracking the replacement even if old-record cleanup fails. */
       }
     } catch (error) {
-      _errorMessage = _message(error);
+      final message = _message(error);
+      if (!_disposed) _errorMessage = message;
       task.status = TaskStatus.failed;
-      task.error = _errorMessage;
+      task.error = message;
       task.nativeDownloadId ??= oldId;
       await _saveAfterTransferChange();
     } finally {
@@ -1063,24 +1106,25 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _updatePlaylists(
     void Function(Map<String, List<String>>) update,
-  ) {
-    final write = _playlistWrite.catchError((Object _) {}).then((_) async {
-      await ready;
+  ) async {
+    await ready;
+    if (_disposed) return;
+    await _serializeRecords(() async {
+      if (_disposed) return;
       final next = Map<String, List<String>>.of(_playlists);
       update(next);
-      final prefs = _preferences ?? await SharedPreferences.getInstance();
-      if (!await prefs.setString(_playlistKey, jsonEncode(next))) {
+      if (!await _preferences!.setString(_playlistKey, jsonEncode(next))) {
         throw StateError('Could not save playlists.');
       }
+      if (_disposed) return;
       _playlists = next;
       _notify();
     });
-    _playlistWrite = write;
-    return write;
   }
 
   Future<void> playPlaylist(String name) async {
     await ready;
+    if (_disposed) return;
     final tracks = tracksForPlaylist(name);
     if (tracks.isEmpty) {
       throw StateError('Add saved audio to this playlist first.');
@@ -1124,27 +1168,32 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> deleteCompletedTask(String id) async {
     await ready;
-    // Serialize removal with other saves; keep the visible record until durable.
-    final removal = _pendingSave.catchError((Object _) {}).then((_) async {
+    if (_disposed) return false;
+    final removal = _serializeRecords(() async {
+      if (_disposed) return;
       final remaining = _completedTasks.where((task) => task.id != id);
-      final prefs = _preferences ?? await SharedPreferences.getInstance();
-      if (!await prefs.setString(
-        'library_v2',
-        jsonEncode(remaining.take(libraryLimit).map(_taskToJson).toList()),
-      )) {
-        throw StateError(
-          'Could not save library removal. Check device storage.',
-        );
-      }
+      final playlists = {
+        for (final entry in _playlists.entries)
+          entry.key: List<String>.unmodifiable(
+            entry.value.where((track) => track != id),
+          ),
+      };
+      await _writePrivateRecords({
+        'library_v2': jsonEncode(
+          remaining.take(libraryLimit).map(_taskToJson).toList(),
+        ),
+        if (_playlists.values.any((tracks) => tracks.contains(id)))
+          _playlistKey: jsonEncode(playlists),
+      });
       // Only remove our record. Saved files remain in Android Downloads.
       _completedTasks.removeWhere((task) => task.id == id);
+      _playlists = playlists;
       await _reconcileNativeRecords(_retainedNativeIds());
     });
-    _pendingSave = removal;
     try {
       await removal;
     } catch (error, stack) {
-      _errorMessage = 'Could not remove this Library entry. Check device storage and try again.';
+      if (!_disposed) _errorMessage = 'Could not remove this Library entry. Check device storage and try again.';
       developer.log(
         'Could not save Library removal.',
         name: 'TurboSave.downloads',
@@ -1160,65 +1209,120 @@ class DownloadProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> clearPrivateRecords() async {
     await ready;
-    if (_playlists.isNotEmpty) {
-      await _updatePlaylists((current) => current.clear());
-    }
-    _recentLinks.clear();
-    _completedTasks.clear();
-    await _preferences?.remove('recent_links_v2');
-    // Remove obsolete preview metadata too. No download files are deleted.
-    for (final key in ['recent_links', 'completed_library', 'paused_queue']) {
-      await _preferences?.remove(key);
-    }
-    await _persistTasks();
+    if (_disposed) return;
+    await _serializeRecords(() async {
+      if (_disposed) return;
+      final removed = _completedTasks.map((task) => task.id).toSet();
+      await _writePrivateRecords({
+        'library_v2': '[]',
+        _playlistKey: '{}',
+        for (final key in [
+          'recent_links_v2',
+          'recent_links',
+          'completed_library',
+          'paused_queue',
+        ])
+          key: null,
+      });
+      _playlists = const {};
+      _recentLinks.clear();
+      _completedTasks.removeWhere((task) => removed.contains(task.id));
+      await _reconcileNativeRecords(_retainedNativeIds());
+    });
     _notify();
+  }
+
+  Future<void> _writePrivateRecords(Map<String, String?> changes) async {
+    final prefs = _preferences!;
+    final previous = {for (final key in changes.keys) key: prefs.get(key)};
+    final attempted = <String>[];
+    try {
+      for (final entry in changes.entries) {
+        attempted.add(entry.key);
+        final saved = entry.value == null
+            ? await prefs.remove(entry.key)
+            : await prefs.setString(entry.key, entry.value!);
+        if (!saved) throw StateError('Could not save private records.');
+      }
+    } catch (_) {
+      for (final key in attempted.reversed) {
+        try {
+          await switch (previous[key]) {
+            final String value => prefs.setString(key, value),
+            final List value => prefs.setStringList(key, value.cast<String>()),
+            final bool value => prefs.setBool(key, value),
+            final int value => prefs.setInt(key, value),
+            final double value => prefs.setDouble(key, value),
+            _ => prefs.remove(key),
+          };
+        } catch (_) {
+          // Independent preferences may still be restored if one key fails.
+        }
+      }
+      rethrow;
+    }
   }
 
   Future<void> setDisplayName(String value) async {
     await ready;
+    if (_disposed) return;
     final name = value.trim();
     final prefs = _preferences ?? await SharedPreferences.getInstance();
     if (!await prefs.setString('display_name', name)) {
       throw StateError('Could not save display name.');
     }
+    if (_disposed) return;
     _displayName = name;
     _notify();
   }
 
-  void setThemeMode(ThemeMode mode) {
+  Future<void> setThemeMode(ThemeMode mode) async {
+    await ready;
+    if (_disposed) return;
     _themeMode = mode;
     _notify();
-    _preferences?.setString('theme_mode', mode.name);
+    await _preferences!.setString('theme_mode', mode.name);
   }
 
-  void toggleTheme() {
+  Future<void> toggleTheme() async {
+    await ready;
+    if (_disposed) return;
     final dark =
         _themeMode == ThemeMode.dark ||
         (_themeMode == ThemeMode.system &&
             WidgetsBinding.instance.platformDispatcher.platformBrightness ==
                 Brightness.dark);
-    setThemeMode(dark ? ThemeMode.light : ThemeMode.dark);
+    await setThemeMode(dark ? ThemeMode.light : ThemeMode.dark);
   }
 
-  void toggleWifiOnly(bool value) {
+  Future<void> toggleWifiOnly(bool value) async {
+    await ready;
+    if (_disposed) return;
     _wifiOnly = value;
     _notify();
-    _preferences?.setBool('wifi_only', value);
+    await _preferences!.setBool('wifi_only', value);
   }
 
-  void toggleHistory(bool value) {
-    _rememberHistory = value;
-    if (!value) {
-      _recentLinks.clear();
-      _preferences?.remove('recent_links_v2');
-    }
-    _preferences?.setBool('remember_history_v2', value);
-    _notify();
+  Future<void> toggleHistory(bool value) async {
+    await ready;
+    if (_disposed) return;
+    await _serializeRecords(() async {
+      if (_disposed) return;
+      _rememberHistory = value;
+      if (!value) {
+        _recentLinks.clear();
+        await _preferences!.remove('recent_links_v2');
+      }
+      await _preferences!.setBool('remember_history_v2', value);
+      _notify();
+    });
   }
 
-  void toggleWebsiteIcons(bool value) {
+  Future<void> toggleWebsiteIcons(bool value) async {
+    await ready;
+    if (_disposed) return;
     _websiteIcons = value;
-    _preferences?.setBool('website_icons_v2', value);
+    await _preferences!.setBool('website_icons_v2', value);
     _notify();
   }
 

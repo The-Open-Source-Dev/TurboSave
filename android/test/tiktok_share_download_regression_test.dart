@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -199,30 +200,62 @@ void main() {
     }
   });
 
-  androidTest('the same failed file and quality cannot be queued twice', (
+  androidTest(
+    'a failed download can be retried but an active match cannot be queued twice',
+    (tester) async {
+      var enqueues = 0;
+      native = (call) async {
+        if (call.method == 'extract') return extraction(fresh);
+        if (call.method == 'enqueue') {
+          enqueues++;
+          if (enqueues == 1) {
+            throw PlatformException(code: 'MEDIA_ERROR', message: 'Rejected');
+          }
+          return 48;
+        }
+        return null;
+      };
+      final provider = DownloadProvider();
+      try {
+        await provider.ready;
+        await provider.fetchVideoMetadata(page);
+        expect(await provider.startDownload(rightsConfirmed: true), isFalse);
+        expect(await provider.startDownload(rightsConfirmed: true), isTrue);
+        expect(await provider.startDownload(rightsConfirmed: true), isFalse);
+        expect(enqueues, 2);
+        expect(provider.activeTasks, hasLength(2));
+        expect(provider.errorMessage, contains('already in Activity'));
+      } finally {
+        provider.dispose();
+      }
+    },
+  );
+
+  androidTest('a disposed provider stops before enqueue after source refresh', (
     tester,
   ) async {
+    final refresh = Completer<Object?>();
+    final refreshing = Completer<void>();
+    var extracts = 0;
     var enqueues = 0;
     native = (call) async {
-      if (call.method == 'extract') return extraction(fresh);
-      if (call.method == 'enqueue') {
-        enqueues++;
-        throw PlatformException(code: 'MEDIA_ERROR', message: 'Rejected');
+      if (call.method == 'extract') {
+        if (++extracts == 1) return extraction(stale);
+        refreshing.complete();
+        return refresh.future;
       }
+      if (call.method == 'enqueue') enqueues++;
       return null;
     };
     final provider = DownloadProvider();
-    try {
-      await provider.ready;
-      await provider.fetchVideoMetadata(page);
-      expect(await provider.startDownload(rightsConfirmed: true), isFalse);
-      expect(await provider.startDownload(rightsConfirmed: true), isFalse);
-      expect(enqueues, 1);
-      expect(provider.activeTasks, hasLength(1));
-      expect(provider.errorMessage, contains('already in Activity'));
-    } finally {
-      provider.dispose();
-    }
+    await provider.fetchVideoMetadata(page);
+    final starting = provider.startDownload(rightsConfirmed: true);
+    await refreshing.future;
+    provider.dispose();
+    refresh.complete(extraction(fresh));
+    expect(await starting, isFalse);
+    expect(enqueues, 0);
+    expect(provider.activeTasks, isEmpty);
   });
 
   androidTest('portrait formats use the short edge for their quality label', (

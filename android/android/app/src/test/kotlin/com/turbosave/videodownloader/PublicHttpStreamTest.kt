@@ -71,14 +71,14 @@ class PublicHttpStreamTest {
         var closed = false
         var connections = 0
         val response = followPublicHttp("https://example.com/media", rules,
-            mapOf("cookie" to "private", "referer" to "private-page", "Range" to "bytes=512-"), NetworkBudget()) { uri, _, headers, _ ->
+            mapOf("Cookie" to "private", "rEfErEr" to "private-page", "AUTHORIZATION" to "test",
+                "Range" to "bytes=512-"), NetworkBudget()) { uri, _, headers, _ ->
             connections++
             if (connections == 1) PublicHttpResponse(302, mapOf("location" to "https://cdn.example.com/media"), ByteArrayInputStream(byteArrayOf())) { closed = true }
             else {
                 assertTrue(closed)
                 assertEquals("cdn.example.com", uri.host)
-                assertFalse(headers.containsKey("cookie"))
-                assertFalse(headers.containsKey("referer"))
+                assertEquals(setOf("Range"), headers.keys)
                 assertEquals("bytes=512-", headers["Range"])
                 PublicHttpResponse(206, emptyMap(), ByteArrayInputStream("audio".toByteArray()))
             }

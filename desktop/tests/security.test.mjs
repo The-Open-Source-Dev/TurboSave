@@ -49,11 +49,11 @@ test('diagnostic export cannot include links, paths, titles, credentials or arbi
   const secret='SENSITIVE_PRIVATE_VALUE',engine={settings:{dailyEngineChecks:true,releaseRepo:secret},versions:{'yt-dlp':'2026.10.26',ffmpeg:'ffmpeg version 9.0.2 full build',node:secret},jobs:[{status:'failed',source:`https://example.org/?token=${secret}`,directory:`C:\\Fixtures\\${secret}`,title:secret,error:secret}],toolStatus:secret};
   const report=diagnosticReport(engine,'0.8.0-beta.3');assert.doesNotMatch(JSON.stringify(report),new RegExp(secret));assert.deepEqual(report.jobCounts,{failed:1});assert.equal(report.versions.node,'unavailable');
 });
-test('loopback proxy requires per-session authentication before resolving a target',async()=>{
+test('loopback proxy rejects authenticated plaintext without contacting the destination',async()=>{
   let resolutions=0;const proxy=await startPublicProxy(async()=>{resolutions++;throw Error('Private destination');});
   const url=new URL(proxy.origin);
-  const request=authorization=>new Promise((resolve,reject)=>{const req=http.request({host:url.hostname,port:url.port,path:'http://127.0.0.1/private',headers:authorization?{'Proxy-Authorization':authorization}:{}},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});req.on('error',reject);req.end();});
-  try{assert.equal(await request(),407);assert.equal(resolutions,0);assert.equal(await request('Basic '+Buffer.from(`${url.username}:${url.password}`).toString('base64')),403);assert.equal(resolutions,1);}finally{proxy.close();}
+  const request=authorization=>new Promise((resolve,reject)=>{const req=http.request({host:url.hostname,port:url.port,path:'http://example.com/media',headers:authorization?{'Proxy-Authorization':authorization}:{}},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});req.on('error',reject);req.end();});
+  try{assert.equal(await request(),407);assert.equal(resolutions,0);assert.equal(await request('Basic '+Buffer.from(`${url.username}:${url.password}`).toString('base64')),403);assert.equal(resolutions,0);}finally{proxy.close();}
 });
 test('verified FFmpeg answers the HTTPS proxy challenge before destination validation', {
   skip:!existsSync(path.resolve('vendor/bin/ffmpeg.exe'))&&'Prepare pinned tools for the FFmpeg proxy check',
