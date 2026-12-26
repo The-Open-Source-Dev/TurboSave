@@ -573,17 +573,6 @@ class _MediaPanelState extends State<_MediaPanel> {
     );
   }
 
-  Future<void> _clearMatchingClipboard(String sourceUrl) async {
-    try {
-      final copied = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-      if (copied?.trim() == sourceUrl.trim()) {
-        await Clipboard.setData(const ClipboardData(text: ''));
-      }
-    } catch (error) {
-      debugPrint('Could not clear the downloaded source link: $error');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DownloadProvider>();
@@ -939,8 +928,6 @@ class _MediaPanelState extends State<_MediaPanel> {
                         if (!context.mounted) return;
                         setState(() => _starting = false);
                         if (success && !kIsWeb) {
-                          await _clearMatchingClipboard(video.sourceUrl);
-                          if (!mounted) return;
                           widget.onStarted();
                         } else {
                           ScaffoldMessenger.of(context).showSnackBar(

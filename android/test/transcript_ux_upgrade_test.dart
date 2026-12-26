@@ -118,7 +118,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('starting a download clears only the matching source clipboard', (
+  testWidgets('starting a download leaves the source clipboard unread and unchanged', (
     tester,
   ) async {
     final value = await provider();
@@ -129,9 +129,17 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     var clipboard = page;
+    final clipboardCalls = <String>[];
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.getData') return {'text': clipboard};
+      if (call.method == 'Clipboard.hasStrings') {
+        return {'value': clipboard.isNotEmpty};
+      }
+      if (call.method == 'Clipboard.getData') {
+        clipboardCalls.add(call.method);
+        return {'text': clipboard};
+      }
       if (call.method == 'Clipboard.setData') {
+        clipboardCalls.add(call.method);
         clipboard = (call.arguments as Map<Object?, Object?>)['text'] as String;
       }
       return null;
@@ -158,7 +166,8 @@ void main() {
     }
 
     expect(started, isTrue);
-    expect(clipboard, isEmpty);
+    expect(clipboardCalls, isEmpty);
+    expect(clipboard, page);
     value.didChangeAppLifecycleState(AppLifecycleState.paused);
     debugDefaultTargetPlatformOverride = null;
   });

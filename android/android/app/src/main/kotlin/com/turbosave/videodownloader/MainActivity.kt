@@ -468,7 +468,19 @@ class MainActivity : FlutterActivity() {
 
     private fun cancel(id: Long) {
         require(records.contains(id)) { "This download does not belong to this app." }
-        if (adaptive.get(id) != null) adaptive.cancel(id) else downloads.remove(id)
+        if (adaptive.get(id) != null) {
+            adaptive.cancel(id)
+        } else {
+            removeUnfinishedDownload(
+                status = {
+                    downloads.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                        else null
+                    }
+                },
+                remove = { downloads.remove(id) }
+            )
+        }
         folders.discard(id)
         records.forget(id)
     }
@@ -584,6 +596,11 @@ class MainActivity : FlutterActivity() {
             return hasMediaSignature(bytes)
         }
     }
+}
+
+internal fun removeUnfinishedDownload(status: () -> Int?, remove: () -> Unit) {
+    val current = status()
+    if (current != null && current != DownloadManager.STATUS_SUCCESSFUL) remove()
 }
 
 internal fun mediaStatusError(status: Int): String = when (status) {

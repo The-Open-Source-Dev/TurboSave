@@ -54,6 +54,13 @@ export async function publicTarget(value) {
 const video = f => Boolean(f.vcodec && f.vcodec !== 'none');
 const audio = f => f.acodec ? f.acodec !== 'none' : ['mp3','m4a','aac','wav','flac','opus'].includes(f.ext);
 const unknown = f => f.vcodec == null && f.acodec == null && ['mp4','webm','mov','mkv'].includes(f.ext);
+export function isAmbiguousGenericFormat(info,format,source){
+  if(![info.extractor_key,info.extractor].some(name=>typeof name==='string'&&name.toLowerCase()==='generic')||!unknown(format))return false;
+  try{
+    const candidate=new URL(format.url);
+    return candidate.href!==source.href||!source.pathname.toLowerCase().endsWith('.'+format.ext);
+  }catch{return true;}
+}
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,100}$/.test(value);
 export const allowedExtensions = ['mp4','webm','mov','mkv','mp3','m4a','aac','wav','flac','opus','ogg'];
 const numeric=value=>typeof value==='number'||typeof value==='string'&&value.trim()!=='';
@@ -115,8 +122,9 @@ export function safeError(stderr, fallback = 'The source could not be downloaded
     return 'Instagram did not provide downloadable media for this link. Open it in your browser to check whether the post is still available.';
   }
   if (/video unavailable|this video is not available|video has been removed|private video|video has been deleted/i.test(stderr)) return 'The source reports that this video is unavailable, private or removed. Open the video in your browser to check access.';
+  if (/\bsign[ -]in\b|\blog[ -]?in\b|\bcookies\b|\b(?:anti-)?bot\b|\b429\b|\brate[ -]limit(?:ed|ing)?\b|\btoo many requests\b/i.test(stderr)) return 'The source requires sign-in or verification, or is restricting access. TurboSave cannot bypass that restriction.';
+  if (/(?:\bHTTP(?:\s+Error)?[\s:]+404\b|\b404[\s:]+Not Found\b)/i.test(stderr)) return 'The source was not found (HTTP 404). Check the link and try another public source.';
   if (/\b403\b|signature extraction failed|\bnsig extraction failed|extractor (?:error|failed)|unable to extract/i.test(stderr)) return 'The source could not be accessed or parsed. Update yt-dlp in Settings → Updates and try again.';
-  if (/sign in|cookies|login|bot|429/i.test(stderr)) return 'The source requires sign-in or verification, or is restricting access. TurboSave cannot bypass that restriction.';
   if (/unsupported url/i.test(stderr)) return 'This link is not supported by the bundled yt-dlp version.';
   if (/no space|disk full|not enough space/i.test(stderr)) return 'The destination drive does not have enough free space.';
   if (/requested format.*not available/i.test(stderr)) return 'That format is no longer available. Fetch the link again for fresh options.';

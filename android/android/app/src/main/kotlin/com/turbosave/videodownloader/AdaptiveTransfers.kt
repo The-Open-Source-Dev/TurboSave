@@ -16,6 +16,11 @@ import java.nio.ByteBuffer
 
 internal data class PartState(val status: Int, val bytes: Long, val total: Long, val reason: Int = 0)
 
+internal fun samplePresentationTime(time: Long): Long {
+    check(time >= 0) { "A media sample has a negative timestamp." }
+    return time
+}
+
 internal fun combinedParts(video: PartState?, audio: PartState?): Map<String, Any?> {
     if (video == null || audio == null) return mapOf("status" to "failed", "error" to "An Android download record was removed.")
     val parts = listOf(video, audio)
@@ -185,19 +190,17 @@ internal class AdaptiveTransfers(private val context: Context, private val downl
         val buffer = ByteBuffer.allocateDirect(capacity)
         val info = MediaCodec.BufferInfo()
         var count = 0
-        var lastTime = -1L
         while (true) {
             check(!Thread.currentThread().isInterrupted) { "Merge was interrupted. Retry this download." }
             buffer.clear()
             val size = extractor.readSampleData(buffer, 0)
             if (size < 0) break
-            val time = extractor.sampleTime
-            check(time >= lastTime) { "Media samples are out of order" }
+            // The extractor delivers decode order. B-frames can have earlier presentation times.
+            val time = samplePresentationTime(extractor.sampleTime)
             buffer.position(0)
             buffer.limit(size)
             info.set(0, size, time, extractor.sampleFlags)
             muxer.writeSampleData(output, buffer, info)
-            lastTime = time
             count++
             extractor.advance()
         }

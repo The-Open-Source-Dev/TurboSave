@@ -3,7 +3,8 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile,writeFile,rename,lstat,readdir } from 'node:fs/promises';
+import { writeFile,rename,lstat,readdir } from 'node:fs/promises';
+import {readRecoverableJson} from './recoverable-json.mjs';
 
 const videoExt=new Set(['mp4','webm','mkv','mov','m4v','avi']);
 const audioExt=new Set(['mp3','m4a','aac','wav','flac','opus','ogg']);
@@ -50,8 +51,17 @@ export function sameVideo(a,b){
 function category(file){const ext=path.extname(file).slice(1).toLowerCase();return videoExt.has(ext)?'video':audioExt.has(ext)?'audio':imageExt.has(ext)?'image':null;}
 export class DuplicateLibrary{
   constructor({stateDir,run,runBytes,tool}){this.file=path.join(stateDir,'media-library.json');this.run=run;this.runBytes=runBytes;this.tool=tool;this.entries=[];this.pending=Promise.resolve();}
-  async load(){try{const data=JSON.parse(await readFile(this.file,'utf8'));if(data.version===1)this.entries=data.entries.filter(e=>e&&typeof e.path==='string'&&path.isAbsolute(e.path)&&(e.sha256===null||/^[a-f0-9]{64}$/.test(e.sha256))&&Array.isArray(e.keys)).slice(-3000);}catch{}}
-  save(){const text=JSON.stringify({version:1,entries:this.entries.slice(-3000)});this.pending=this.pending.catch(()=>{}).then(async()=>{await writeFile(`${this.file}.tmp`,text,{mode:0o600});await rename(`${this.file}.tmp`,this.file);});return this.pending;}
+  async load(){
+    const {value,warning}=await readRecoverableJson(this.file,data=>data?.version===1&&Array.isArray(data.entries));
+    this.recoveryWarning=warning;
+    if(value)this.entries=value.entries.filter(e=>e&&typeof e.path==='string'&&path.isAbsolute(e.path)&&(e.sha256===null||/^[a-f0-9]{64}$/.test(e.sha256))&&Array.isArray(e.keys)).slice(-3000);
+  }
+  async save(){
+    if(this.recoveryWarning)throw Error(this.recoveryWarning);
+    const text=JSON.stringify({version:1,entries:this.entries.slice(-3000)});
+    this.pending=this.pending.catch(()=>{}).then(async()=>{await writeFile(`${this.file}.tmp`,text,{mode:0o600});await rename(`${this.file}.tmp`,this.file);});
+    return this.pending;
+  }
   async regular(file){const s=await lstat(file).catch(()=>null);return s?.isFile()&&!s.isSymbolicLink()?s:null;}
   async known(keys,folder,kind){
     const matches=[];
