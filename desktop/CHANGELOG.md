@@ -1,5 +1,9 @@
 # Changes
 
+## 0.8.4
+
+- Update the Windows packaging dependencies `tar`, `js-yaml`, `minimatch`, its glob matcher, and `semver` to address npm security advisories.
+
 ## 0.8.3
 
 - Give active downloads a fresh 10-minute inactivity window on progress.

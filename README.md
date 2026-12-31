@@ -6,19 +6,19 @@
 
 [Official TurboSave website](https://turbosave-app.pages.dev/)
 
-**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.3/TurboSave-Desktop-0.8.3-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.3/TurboSave-Desktop-0.8.3-portable.exe) · [Android APKs](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.8)
+**[Download for Windows](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.4/TurboSave-Desktop-0.8.4-setup.exe)** · [Portable Windows app](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/desktop-v0.8.4/TurboSave-Desktop-0.8.4-portable.exe) · [Android APKs](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/android-v1.5.8)
 
 ## Get TurboSave
 
 | Platform | Published version | What’s available |
 | --- | --- | --- |
-| **Windows 10/11 x64** | `0.8.3` | [Installer, portable app, source, and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.3) |
+| **Windows 10/11 x64** | `0.8.4` | [Installer, portable app, source, and checksums](https://github.com/The-Open-Source-Dev/TurboSave/releases/tag/desktop-v0.8.4) |
 | **Android Open** | `1.5.8+18` | [Open APK](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/android-v1.5.8/TurboSave-Open-1.5.8.apk) · [Build instructions](android/README.md) |
 | **Android Restricted** | `1.5.8+18` | [Restricted APK](https://github.com/The-Open-Source-Dev/TurboSave/releases/download/android-v1.5.8/TurboSave-Restricted-1.5.8.apk) |
 
 The Windows executables are unsigned. First-time setup needs internet to download and verify the required tools. The Android APKs are signed for this public release. An older APK signed with a different key requires a fresh install.
 
-Current source versions are Windows `0.8.3` and Android `1.5.8+18`.
+Current source versions are Windows `0.8.4` and Android `1.5.8+18`.
 
 ## What you can do
 
